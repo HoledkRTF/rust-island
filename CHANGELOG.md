@@ -1,5 +1,16 @@
 # rust-island Changelog
 
+## 2026-11-27 (Update 13m) — Keep Click-Through Latched Through Island Focus
+
+### Root Cause
+- While a fullscreen app was active, clicking the prompt/notch could make the island window itself the foreground window. The detector treated that brief focus change as the game exiting, disabled click-through, and let the expanded card block the game until the next successful fullscreen check.
+- UI open requests called a `toggle_expand` command. If the hover monitor and the delayed IPC request raced, a request to open could toggle the shared state closed and leave the DOM and Rust hover state out of sync.
+
+### Fix (`src-tauri/src/lib.rs`, `src/index.html`)
+- Retain the last detected fullscreen app while the island owns foreground focus; continue applying that app's saved choice (or default to click-through if unanswered) until another app actually takes foreground.
+- Use the shared expanded flag as the hover monitor's single source of truth, and force a collapse when fullscreen mode starts.
+- Replace `toggle_expand` with idempotent `expand_island`; repeated or delayed UI open requests can no longer undo an already-open state.
+
 ## 2026-11-27 (Update 13l) — Ask Before Staying Active in Fullscreen Apps
 
 ### Change

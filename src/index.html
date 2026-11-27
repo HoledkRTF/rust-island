@@ -2304,7 +2304,7 @@
       if (island.classList.contains('prompt-active')) return;
       if (!island.classList.contains('expanded') && !island.classList.contains('toast-active')) {
         window.expandIsland(true);
-        invoke('toggle_expand').catch(() => {});
+        invoke('expand_island').catch(() => {});
       }
     });
 
@@ -2314,13 +2314,13 @@
       if (island.classList.contains('toast-active') && !island.classList.contains('expanded')) {
         dismissToast();
         window.expandIsland(true);
-        invoke('toggle_expand').catch(() => {});
+        invoke('expand_island').catch(() => {});
         switchTab('notif');
         return;
       }
       if (!island.classList.contains('expanded')) {
         window.expandIsland(true);
-        invoke('toggle_expand').catch(() => {});
+        invoke('expand_island').catch(() => {});
       }
     });
 
@@ -3985,7 +3985,7 @@
         e.stopPropagation();
         dismissToast();
         window.expandIsland && window.expandIsland(true);
-        invoke('toggle_expand').catch(() => {});
+        invoke('expand_island').catch(() => {});
         switchTab('notif');
       };
       pillToastBar.onmouseenter = () => {
@@ -4003,7 +4003,7 @@
       pillLyricsBar.onclick = (e) => {
         e.stopPropagation();
         window.expandIsland && window.expandIsland(true);
-        invoke('toggle_expand').catch(() => {});
+        invoke('expand_island').catch(() => {});
         switchTab('media');
       };
     }

@@ -1,6 +1,6 @@
 # Project Handoff & Session State
 
-**Timestamp:** 2026-11-27 19:50 IST  
+**Timestamp:** 2026-11-27 20:05 IST
 **Primary Project Root:** `C:\Users\clint\Documents\antigravity\rust-island`  
 **Application:** `rust-island` (Windows Dynamic Island desktop app built with Tauri v2 + Rust + Vanilla JS/HTML/CSS)  
 
@@ -19,7 +19,7 @@
 
 ## 2. Active Process & Runtime Constraints
 
-- **Running Binary:** `rust-island.exe` (Session 1) - built from Update 13l
+- **Running Binary:** `rust-island.exe` (Session 1) - built from Update 13m
 - **Startup on PC Boot / Logon:** Configured via `RustIslandTask` (`LogonTrigger`), starts automatically on user login with no battery restrictions and no execution time limit.
 - **Zero-Console Subsystem:** Configured with unconditional `#![windows_subsystem = "windows"]` in `src-tauri/src/main.rs`, ensuring Windows never opens a terminal window.
 - **Non-Blocking Win32 Hover Detection:** Uses direct `GetWindowRect` and `SetWindowLongW` (`WS_EX_TRANSPARENT`), preventing cross-thread event loop deadlocks.
@@ -82,7 +82,22 @@
 
 ---
 
-## 4. Last Task Completed (Update 13l: Fullscreen App Prompt)
+## 4. Last Task Completed (Update 13m: Fullscreen Focus Latch & Idempotent Expand)
+
+### User Report
+> "when this comes down, i cant touch anything else for a while, nothing responds to my clicks and then it goes up a few seconds later"
+
+### Fix
+- **Fullscreen focus latch (`src-tauri/src/lib.rs`):** remember the last detected fullscreen app while the island itself briefly owns focus, such as during a prompt click. Continue applying that app's decision/default click-through rather than treating island focus as an exit from fullscreen.
+- **Single expansion source of truth:** the hover monitor reads `AppState::expanded` instead of maintaining a separate local expanded boolean, and forcibly collapses on entry to gaming.
+- **Idempotent open command:** replaced the racy `toggle_expand` with `expand_island`; delayed duplicate open requests cannot invert the state or desync the UI.
+
+### Verification
+- `cargo check` clean; frontend JavaScript passes `node --check`; release rebuilt and relaunched via `RustIslandTask`.
+
+---
+
+## Previous Task (Update 13l: Fullscreen App Prompt)
 
 ### User Request
 > "when it detects new apps which go fullscreen, ask if i want the notch active"

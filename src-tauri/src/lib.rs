@@ -191,6 +191,9 @@ struct AppState {
     fullscreen_asked: Mutex<HashSet<String>>,
     /// The app currently being asked about, if the prompt is open.
     fullscreen_prompt: Mutex<Option<ForegroundApp>>,
+    /// Last detected fullscreen app, retained while the island itself briefly
+    /// owns foreground focus (e.g. while clicking the prompt).
+    active_fullscreen_app: Mutex<Option<ForegroundApp>>,
     /// Safety-net deadline for the prompt (the UI also auto-dismisses).
     prompt_until: Mutex<Option<Instant>>,
     /// Where `fullscreen_decisions` is stored between runs.
@@ -1217,15 +1220,15 @@ fn island_state(state: tauri::State<AppState>) -> bool {
     state.expanded.load(Ordering::Relaxed)
 }
 
+/// Idempotent open request from the UI. The hover monitor owns collapsing, so a
+/// duplicate open must not flip the shared state back to closed.
 #[tauri::command]
-fn toggle_expand(app: tauri::AppHandle, window: tauri::WebviewWindow, state: tauri::State<AppState>) -> bool {
-    let current = state.expanded.load(Ordering::Relaxed);
-    let next = !current;
-    state.expanded.store(next, Ordering::Relaxed);
-    let _ = app.emit("island-expanded", next);
-    let _ = window.emit("island-expanded", next);
-    let _ = window.eval(&format!("window.expandIsland && window.expandIsland({});", next));
-    next
+fn expand_island(app: tauri::AppHandle, window: tauri::WebviewWindow, state: tauri::State<AppState>) -> bool {
+    state.expanded.store(true, Ordering::Relaxed);
+    let _ = app.emit("island-expanded", true);
+    let _ = window.emit("island-expanded", true);
+    let _ = window.eval("window.expandIsland && window.expandIsland(true);");
+    true
 }
 
 #[tauri::command]
@@ -1546,11 +1549,42 @@ fn refresh_gaming_state(state: &AppState, app: &tauri::AppHandle, hwnd: HWND) ->
         return true;
     }
 
-    let Some(foreground) = fullscreen_foreground_app(hwnd) else {
-        // The foreground can flick to the island itself (startup/webview focus) or
-        // to a short-lived overlay; a pending question stays open until it is
-        // answered or times out rather than being lost to a transient change.
-        return state.fullscreen_prompt.lock().unwrap().is_some();
+    let foreground = fullscreen_foreground_app(hwnd);
+    let foreground = match foreground {
+        Some(foreground) => {
+            *state.active_fullscreen_app.lock().unwrap() = Some(foreground.clone());
+            foreground
+        }
+        None => {
+            // Clicking the prompt or the island can make the island foreground.
+            // Do not mistake that temporary focus change for the game exiting:
+            // keep using the last fullscreen app's explicit choice. This avoids
+            // turning click-through off for a few hundred ms and trapping clicks.
+            if unsafe { GetForegroundWindow() } == hwnd {
+                if let Some(last_app) = state.active_fullscreen_app.lock().unwrap().clone() {
+                    let decision = state
+                        .fullscreen_decisions
+                        .lock()
+                        .unwrap()
+                        .get(&last_app.key)
+                        .copied();
+                    return match decision {
+                        Some(allow) => !allow,
+                        // No answer means the safe default: keep the notch
+                        // click-through, even if the prompt already timed out.
+                        None => true,
+                    };
+                }
+            }
+
+            // Keep a currently visible question through transient focus changes,
+            // but discard the active-app latch once another window owns focus.
+            *state.active_fullscreen_app.lock().unwrap() = None;
+            if state.fullscreen_prompt.lock().unwrap().is_some() {
+                return true;
+            }
+            return false;
+        }
     };
 
     let decision = state
@@ -1615,10 +1649,10 @@ fn set_click_through(hwnd: windows::Win32::Foundation::HWND, click_through: bool
 /// so it never swallows clicks meant for the app underneath.
 fn spawn_hover_monitor(app: tauri::AppHandle) {
     std::thread::spawn(move || {
-        let mut expanded = false;
         let mut expanded_at = Instant::now();
         let mut click_through: Option<bool> = None;
         let mut gaming = false;
+        let mut gaming_prev = false;
         let mut gaming_checked_at = Instant::now();
 
         loop {
@@ -1637,28 +1671,31 @@ fn spawn_hover_monitor(app: tauri::AppHandle) {
                 gaming_checked_at = Instant::now();
             }
 
-            let pinned = window.state::<AppState>().pinned.load(Ordering::Relaxed);
-            let toast_active = window.state::<AppState>().toast_active.load(Ordering::Relaxed);
-            let lyrics_active = window.state::<AppState>().lyrics_active.load(Ordering::Relaxed);
+            let state = window.state::<AppState>();
+            let pinned = state.pinned.load(Ordering::Relaxed);
+            let toast_active = state.toast_active.load(Ordering::Relaxed);
+            let lyrics_active = state.lyrics_active.load(Ordering::Relaxed);
+            // The shared flag is the single source of truth: the UI can request an
+            // open, but only this loop closes it, so a stale local copy can never
+            // leave the card hanging over a fullscreen game.
+            let is_open = state.expanded.load(Ordering::Relaxed);
 
             // While a game is fullscreen the island is inert: no hover expansion,
             // no click capture. The only interactive zone is the one-time
             // "keep the notch active?" prompt, and only once the pointer is
             // deliberately over it so stray clicks still reach the game.
             if gaming {
-                if expanded {
-                    expanded = false;
-                    window.state::<AppState>().expanded.store(false, Ordering::Relaxed);
+                // Force-collapse on entering gaming as well, so a webview that was
+                // left expanded by a stale event is retracted no matter what.
+                if is_open || !gaming_prev {
+                    expanded_at = Instant::now();
+                    state.expanded.store(false, Ordering::Relaxed);
                     let _ = app.emit("island-expanded", false);
                     let _ = window.emit("island-expanded", false);
                     let _ = window.eval("window.expandIsland && window.expandIsland(false);");
                 }
-                let prompt_open = window
-                    .state::<AppState>()
-                    .fullscreen_prompt
-                    .lock()
-                    .unwrap()
-                    .is_some();
+                gaming_prev = true;
+                let prompt_open = state.fullscreen_prompt.lock().unwrap().is_some();
                 let want_click_through = !(prompt_open && cursor_on_prompt(hwnd));
                 if click_through != Some(want_click_through) {
                     set_click_through(hwnd, want_click_through);
@@ -1666,8 +1703,9 @@ fn spawn_hover_monitor(app: tauri::AppHandle) {
                 }
                 continue;
             }
+            gaming_prev = false;
 
-            let hovered = cursor_on_island(hwnd, expanded, toast_active, lyrics_active) || pinned;
+            let hovered = cursor_on_island(hwnd, is_open, toast_active, lyrics_active) || pinned;
             let want_click_through = !hovered;
 
             if click_through != Some(want_click_through) {
@@ -1675,18 +1713,16 @@ fn spawn_hover_monitor(app: tauri::AppHandle) {
                 click_through = Some(want_click_through);
             }
 
-            if hovered && !expanded {
+            if hovered && !is_open {
                 if !toast_active {
-                    expanded = true;
                     expanded_at = Instant::now();
-                    window.state::<AppState>().expanded.store(true, Ordering::Relaxed);
+                    state.expanded.store(true, Ordering::Relaxed);
                     let _ = app.emit("island-expanded", true);
                     let _ = window.emit("island-expanded", true);
                     let _ = window.eval("window.expandIsland && window.expandIsland(true);");
                 }
-            } else if !hovered && expanded && expanded_at.elapsed() > Duration::from_millis(250) {
-                expanded = false;
-                window.state::<AppState>().expanded.store(false, Ordering::Relaxed);
+            } else if !hovered && is_open && expanded_at.elapsed() > Duration::from_millis(250) {
+                state.expanded.store(false, Ordering::Relaxed);
                 let _ = app.emit("island-expanded", false);
                 let _ = window.emit("island-expanded", false);
                 let _ = window.eval("window.expandIsland && window.expandIsland(false);");
@@ -1988,6 +2024,7 @@ pub fn run() {
             fullscreen_decisions: Mutex::new(HashMap::new()),
             fullscreen_asked: Mutex::new(HashSet::new()),
             fullscreen_prompt: Mutex::new(None),
+            active_fullscreen_app: Mutex::new(None),
             prompt_until: Mutex::new(None),
             decisions_path: Mutex::new(None),
         })
@@ -2052,7 +2089,7 @@ pub fn run() {
             set_audio_device,
             get_bluetooth_devices,
             island_state,
-            toggle_expand,
+            expand_island,
             set_toast_active,
             set_lyrics_island_active,
             get_pending_fullscreen_prompt,
@@ -2164,5 +2201,3 @@ mod tests {
         println!("get_night_light: {}", nl);
     }
 }
-
-
