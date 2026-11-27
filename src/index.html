@@ -2221,7 +2221,10 @@
       setTimeout(updateMedia, 150);
     }
 
+    let updateMediaInFlight = false;
     async function updateMedia() {
+      if (updateMediaInFlight) return;
+      updateMediaInFlight = true;
       try {
         const data = await invoke('get_media_state');
         mediaPlaying = !!data.is_playing;
@@ -2311,7 +2314,10 @@
             }
           }
         }
-      } catch (err) {}
+      } catch (err) {
+      } finally {
+        updateMediaInFlight = false;
+      }
     }
 
     function formatTime(secs) {

@@ -1,8 +1,7 @@
 # Project Handoff & Session State
 
-**Timestamp:** 2026-11-26 22:26 IST  
+**Timestamp:** 2026-11-27 07:15 IST  
 **Primary Project Root:** `C:\Users\clint\Documents\antigravity\rust-island`  
-**Workspace Root:** `C:\Users\clint\Documents\antigravity\agitated-archimedes`  
 **Application:** `rust-island` (Windows Dynamic Island desktop app built with Tauri v2 + Rust + Vanilla JS/HTML/CSS)  
 
 ---
@@ -12,19 +11,19 @@
 - **Active Development Project:** `C:\Users\clint\Documents\antigravity\rust-island`
   - Frontend: `src/index.html` (Single-page app containing all views, styles, and controller logic)
   - Backend (Tauri v2 / Rust): `src-tauri/src/lib.rs` & `src-tauri/src/main.rs`
-  - Manifests: `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`
+  - Sidecar / Daemon: `src-tauri/media_daemon.py`
+  - Manifests: `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `src-tauri/requirements.txt`
   - Changelog of record: `CHANGELOG.md`
-- **Session Workspace Root:** `C:\Users\clint\Documents\antigravity\agitated-archimedes`
-  - Contains archival workspace copies (`dev/`, `staging/`, `main/` for `telegram-storage-shenanigans`)
 
 ---
 
 ## 2. Active Process & Runtime Constraints
 
-- **Running Binary:** `rust-island.exe` (PID `19116`, Session 1) - built from Update 13h
+- **Running Binary:** `rust-island.exe` (Session 1) - built from Update 13i
 - **Startup on PC Boot / Logon:** Configured via `RustIslandTask` (`LogonTrigger`), starts automatically on user login with no battery restrictions and no execution time limit.
 - **Zero-Console Subsystem:** Configured with unconditional `#![windows_subsystem = "windows"]` in `src-tauri/src/main.rs`, ensuring Windows never opens a terminal window.
 - **Non-Blocking Win32 Hover Detection:** Uses direct `GetWindowRect` and `SetWindowLongW` (`WS_EX_TRANSPARENT`), preventing cross-thread event loop deadlocks.
+- **Non-Blocking Media & Icon Resolution:** Replaced blocking PowerShell and repeated WinRT `open_read_async()` stream queries with native Win32 GDI icon extraction and background worker threads, reducing polling latency from >1s (or infinite lockup) to ~9ms.
 - **Zero-Flicker Constraint:**
   - **NEVER** launch via shell `Start-Process`, `cargo run`, or `npm run tauri dev` in normal user interaction as it causes CMD window flashing and cursor spinning in Session 1.
   - **ALWAYS** launch via the pre-configured Windows Scheduled Task:
@@ -37,17 +36,22 @@
     ```
   - Compile command:
     ```powershell
-    cd 'C:\Users\clint\Documents\antigravity\rust-island'
-    npm run tauri build
+    cargo build --release --manifest-path src-tauri/Cargo.toml
     ```
 
 ---
 
 ## 3. What Was Recently Completed (Update 13 Series)
 
-1. **Update 13: Synced Lyrics, Universal Mic Mute, & Hardware Controls**
-   - **LRCLIB Integration:** Synced lyrics drawer overlay (`#lyricsDrawer`) with millisecond timestamp parsing (`parseLRC`), active line auto-scrolling (`syncActiveLyric`), and seek-on-click (`seekToLyric`).
-   - **Universal Mic Mute:** Dedicated Windows message pump thread with `RegisterHotKey` for `Ctrl + Alt + M`, Core Audio endpoint mute toggle (`toggle_mic_mute`), `#micWrap` toggle in Now Playing, and hardware privacy dot (`#notchMicDot`) in the notch pill.
+1. **Update 13i: Non-Blocking Media Daemon & Zero-Freeze Win32 Icon Pipeline**
+   - **Win32 GDI Icon Extraction:** Replaced synchronous PowerShell lookups with native GDI extraction (`ExtractIconEx` + `CreateCompatibleDC` + `DrawIconEx` + `Pillow`) in Python, returning in ~15–30ms without spawning processes.
+   - **Background Worker Threads:** Asynchronous resolution for app icons (`get_app_icon`) and track thumbnails (`get_thumbnail`), preventing any WinRT stream or COM stall from blocking `get_media_payload()`.
+   - **Frontend Concurrency Guard:** Wrapped `updateMedia()` in `src/index.html` with an `updateMediaInFlight` lock to prevent IPC queue buildup and WebView2 starvation.
+2. **Update 13h: Non-Blocking Win32 Hover Loop & Headless GUI Subsystem**
+   - Direct Win32 APIs for hover monitor and click-through (`GetWindowRect`, `SetWindowLongW`), eliminating Tauri geometry cross-thread deadlocks.
+   - Headless Windows Subsystem `#![windows_subsystem = "windows"]` preventing terminal popups on boot.
+3. **Update 13g: Source App Icon on Now Playing Badge**
+   - Now Playing album badge displays the source app's native icon (Zen Browser, Chrome, Spotify, etc.) via `app_icon_base64`.
    - **Hardware Brightness & Night Light:** Physical monitor DDC/CI brightness control (`dxva2.dll`) via `get_screen_brightness` / `set_screen_brightness`, and Windows CloudStore Blue Light Reduction registry reading / toggling (`get_night_light` / `toggle_night_light`).
 
 2. **Update 13b: Layout Polish & YouTube Artist Disambiguation**

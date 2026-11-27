@@ -3,8 +3,24 @@ import sys
 import json
 import base64
 import asyncio
+import io
+import time
+import threading
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+
+import win32gui
+import win32ui
+import win32con
+import pythoncom
+from PIL import Image
+
+try:
+    import psutil
+except ImportError:
+    psutil = None
+
 from winrt.windows.media.control import (
     GlobalSystemMediaTransportControlsSessionManager as MediaManager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus
@@ -12,12 +28,57 @@ from winrt.windows.media.control import (
 from winrt.windows.storage.streams import DataReader
 
 _duration_cache = {}
-_icon_cache = {}
-_icon_fail_count = {}
+_icon_cache = {}          # aumid -> (timestamp, b64_or_none)
+_resolving_set = set()
+_icon_lock = threading.Lock()
 _last_session_title = ""
 _last_raw_pos = 0.0
 _last_update_time = None
 _detected_rate = 1.0
+
+_last_thumb_title = None
+_cached_thumb_b64 = None
+_thumb_lock = threading.Lock()
+_thumb_fetching = False
+
+def _fetch_thumbnail_worker(ref, track_title):
+    global _cached_thumb_b64, _thumb_fetching
+    try:
+        async def _read():
+            stream = await ref.open_read_async()
+            reader = DataReader(stream)
+            await reader.load_async(stream.size)
+            buf = bytearray(stream.size)
+            reader.read_bytes(buf)
+            return base64.b64encode(buf).decode('ascii')
+
+        loop = asyncio.new_event_loop()
+        b64 = loop.run_until_complete(_read())
+        loop.close()
+        with _thumb_lock:
+            if _last_thumb_title == track_title:
+                _cached_thumb_b64 = b64
+    except Exception:
+        pass
+    finally:
+        with _thumb_lock:
+            _thumb_fetching = False
+
+def get_thumbnail(prop, title):
+    """Non-blocking: cached per track and fetched in a background daemon thread."""
+    global _last_thumb_title, _cached_thumb_b64, _thumb_fetching
+    with _thumb_lock:
+        if title != _last_thumb_title:
+            _last_thumb_title = title
+            _cached_thumb_b64 = None
+            if prop and prop.thumbnail and not _thumb_fetching:
+                _thumb_fetching = True
+                threading.Thread(
+                    target=_fetch_thumbnail_worker,
+                    args=(prop.thumbnail, title),
+                    daemon=True
+                ).start()
+        return _cached_thumb_b64
 
 _ICON_PS = r"""
 $ErrorActionPreference = 'SilentlyContinue'
@@ -70,15 +131,72 @@ if ($aumid -and (Test-Path -LiteralPath $aumid)) {
 }
 """
 
-def _extract_icon(source):
-    """Run the PowerShell helper on a path, exe name or packaged-app AUMID."""
+def extract_exe_icon(exe_path, size=64):
+    """Extract application icon directly via Win32 GDI into a base64 PNG without spawning external processes."""
+    if not exe_path or not os.path.exists(exe_path):
+        return None
+    large, small = None, None
+    hicon = None
+    hdc_mem = None
+    hdc = None
+    try:
+        large, small = win32gui.ExtractIconEx(exe_path, 0)
+        hicon = large[0] if large else (small[0] if small else None)
+        if not hicon:
+            return None
+
+        hdc_screen = win32gui.GetDC(0)
+        hdc = win32ui.CreateDCFromHandle(hdc_screen)
+        hbmp = win32ui.CreateBitmap()
+        hbmp.CreateCompatibleBitmap(hdc, size, size)
+        hdc_mem = hdc.CreateCompatibleDC()
+        hdc_mem.SelectObject(hbmp)
+
+        win32gui.DrawIconEx(hdc_mem.GetHandleOutput(), 0, 0, hicon, size, size, 0, 0, win32con.DI_NORMAL)
+        bmpinfo = hbmp.GetInfo()
+        bmpstr = hbmp.GetBitmapBits(True)
+        img = Image.frombuffer('RGBA', (bmpinfo['bmWidth'], bmpinfo['bmHeight']), bmpstr, 'raw', 'BGRA', 0, 1)
+
+        # If alpha is completely transparent (e.g. legacy 24-bit GDI icons), treat non-black pixels as opaque
+        alpha = img.split()[3]
+        if alpha.getextrema()[1] == 0:
+            rgb = img.convert('RGB')
+            mask = rgb.point(lambda p: 255 if p > 0 else 0).convert('L')
+            img.putalpha(mask)
+
+        buf = io.BytesIO()
+        img.save(buf, format='PNG')
+        return base64.b64encode(buf.getvalue()).decode('ascii')
+    except Exception:
+        return None
+    finally:
+        if hicon:
+            try: win32gui.DestroyIcon(hicon)
+            except Exception: pass
+        if large:
+            for h in large[1:]:
+                try: win32gui.DestroyIcon(h)
+                except Exception: pass
+        if small:
+            for h in small:
+                try: win32gui.DestroyIcon(h)
+                except Exception: pass
+        if hdc_mem:
+            try: hdc_mem.DeleteDC()
+            except Exception: pass
+        if hdc:
+            try: hdc.DeleteDC()
+            except Exception: pass
+
+def _extract_icon_ps(source):
+    """Fallback: Run the PowerShell helper in background thread on a path, exe name or packaged-app AUMID."""
     try:
         env = dict(os.environ)
         env['ISLAND_AUMID'] = source
         res = subprocess.run(
             ['powershell', '-NoProfile', '-NonInteractive', '-Command', _ICON_PS],
             capture_output=True, text=True, env=env,
-            creationflags=0x08000000, timeout=15
+            creationflags=0x08000000, timeout=10
         )
         out = (res.stdout or '').strip().splitlines()
         if out:
@@ -90,7 +208,7 @@ def _extract_icon(source):
     return None
 
 def get_active_audio_exe():
-    """Fallback: exe of the app currently producing sound (browsers ship opaque AUMIDs)."""
+    """Find the exe of the app currently producing audio (or playing in a session)."""
     try:
         from pycaw.pycaw import AudioUtilities
         from pycaw.api.endpointvolume import IAudioMeterInformation
@@ -117,27 +235,99 @@ def get_active_audio_exe():
     except Exception:
         return None
 
-def get_app_icon(aumid):
-    """Resolve the media session's source app icon to a base64 PNG (cached per app)."""
+def resolve_app_icon(aumid):
+    """Resolves an AUMID or process to base64 icon using native Win32 first, fallback second."""
     if not aumid:
         return None
-    if aumid in _icon_cache:
-        if _icon_cache[aumid]:
-            return _icon_cache[aumid]
-        # Retry occasional failures so a late-starting audio session can resolve.
-        _icon_fail_count[aumid] = _icon_fail_count.get(aumid, 0) + 1
-        if _icon_fail_count[aumid] % 20 != 0:
-            return None
 
-    b64 = _extract_icon(aumid)
-    if not b64:
-        exe = get_active_audio_exe()
-        if exe:
-            cached = _icon_cache.get('exe:' + exe)
-            b64 = cached if cached is not None else _extract_icon(exe)
-            _icon_cache['exe:' + exe] = b64
-    _icon_cache[aumid] = b64
-    return b64
+    # 1. Direct file path
+    if os.path.isfile(aumid):
+        b64 = extract_exe_icon(aumid)
+        if b64:
+            return b64
+
+    # 2. Check active audio session exe (pycaw) - covers browsers with cryptic AUMIDs (e.g. Zen, Chrome, Edge)
+    exe = get_active_audio_exe()
+    if exe and os.path.isfile(exe):
+        b64 = extract_exe_icon(exe)
+        if b64:
+            return b64
+
+    # 3. Check any audio session in pycaw (even inactive/paused sessions)
+    try:
+        from pycaw.pycaw import AudioUtilities
+        for session in AudioUtilities.GetAllSessions():
+            try:
+                if session.Process:
+                    pexe = session.Process.exe()
+                    if pexe and os.path.isfile(pexe):
+                        low = pexe.lower()
+                        if any(k in low for k in ['zen', 'chrome', 'edge', 'firefox', 'brave', 'opera', 'spotify', 'vlc', 'music', 'itunes']):
+                            b64 = extract_exe_icon(pexe)
+                            if b64:
+                                return b64
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+    # 4. Match running processes via psutil
+    if psutil:
+        try:
+            target = aumid.lower().replace('.exe', '')
+            for p in psutil.process_iter(['name', 'exe']):
+                try:
+                    pname = (p.info.get('name') or '').lower().replace('.exe', '')
+                    if pname == target or target in pname:
+                        pexe = p.info.get('exe')
+                        if pexe and os.path.isfile(pexe):
+                            b64 = extract_exe_icon(pexe)
+                            if b64:
+                                return b64
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    continue
+        except Exception:
+            pass
+
+    # 5. PowerShell extraction (only as fallback, safely in background thread)
+    b64 = _extract_icon_ps(aumid)
+    if b64:
+        return b64
+
+    return None
+
+def _icon_worker(aumid):
+    pythoncom.CoInitialize()
+    try:
+        b64 = resolve_app_icon(aumid)
+        with _icon_lock:
+            _icon_cache[aumid] = (time.time(), b64)
+    except Exception:
+        with _icon_lock:
+            _icon_cache[aumid] = (time.time(), None)
+    finally:
+        pythoncom.CoUninitialize()
+        with _icon_lock:
+            _resolving_set.discard(aumid)
+
+def get_app_icon(aumid):
+    """Non-blocking: returns cached icon immediately or queues background resolution."""
+    if not aumid:
+        return None
+    now = time.time()
+    with _icon_lock:
+        if aumid in _icon_cache:
+            ts, b64 = _icon_cache[aumid]
+            if b64 is not None:
+                return b64
+            # If resolution failed previously, only retry after 10 seconds
+            if now - ts < 10.0:
+                return None
+
+        if aumid not in _resolving_set:
+            _resolving_set.add(aumid)
+            threading.Thread(target=_icon_worker, args=(aumid,), daemon=True).start()
+    return None
 
 async def get_media_payload():
     global _last_session_title, _last_raw_pos, _last_update_time, _detected_rate
@@ -201,18 +391,6 @@ async def get_media_payload():
                     pos += elapsed * rate
             cur_s = max(0, min(end_s, int(pos)))
 
-        thumb_b64 = None
-        if prop.thumbnail:
-            try:
-                stream = await prop.thumbnail.open_read_async()
-                reader = DataReader(stream)
-                await reader.load_async(stream.size)
-                buf = bytearray(stream.size)
-                reader.read_bytes(buf)
-                thumb_b64 = base64.b64encode(buf).decode('ascii')
-            except Exception:
-                pass
-
         return {
             "title": title,
             "artist": artist,
@@ -220,7 +398,7 @@ async def get_media_payload():
             "position_secs": cur_s,
             "duration_secs": end_s,
             "playback_rate": rate,
-            "thumbnail_base64": thumb_b64,
+            "thumbnail_base64": get_thumbnail(prop, title),
             "app_icon_base64": get_app_icon(cur.source_app_user_model_id)
         }
     except Exception:

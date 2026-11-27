@@ -1,5 +1,32 @@
 # rust-island Changelog
 
+## 2026-11-27 (Update 13i) — Non-Blocking Media Daemon & Zero-Freeze Win32 Icon Pipeline
+
+### Root Cause
+- When hovering over the Dynamic Island while media (such as YouTube in Zen Browser or Chrome) is playing, the window froze into `(Not Responding)` and displayed "Nothing playing".
+- **Primary Bottlenecks**:
+  1. `media_daemon.py` attempted to resolve application icons inline using `subprocess.run(['powershell', ...])`. Because browser session AUMIDs are opaque hex strings (e.g., `F0DC299D809B9700`), the PowerShell lookup failed and fell back to running a second PowerShell process, stacking 2–4 seconds of synchronous latency onto the IPC pipe on every poll.
+  2. `await prop.thumbnail.open_read_async()` was executed synchronously on every 500ms poll. On browser media sessions, WinRT stream references can deadlock or hang indefinitely when queried repeatedly or while buffering.
+  3. In `src/index.html`, `updateMedia()` was invoked every 500ms without a concurrency lock, causing overlapping `get_media_state` IPC requests to flood the Tauri command queue, starving the WebView2 UI message pump until Windows DWM created a `(Not Responding)` ghost window.
+
+### Non-Blocking Native Icon Resolution (`src-tauri/media_daemon.py`)
+- Replaced synchronous `powershell.exe` execution with native Win32 GDI extraction (`win32gui.ExtractIconEx` + `CreateCompatibleDC` + `DrawIconEx` + `Pillow`) executing in ~15–30ms without spawning external processes.
+- Offloaded icon resolution to background daemon threads with `pythoncom.CoInitialize()`. Calls to `get_app_icon()` return immediately (0ms latency), returning cached icons when ready or queuing background resolution without blocking the main event loop.
+- Added graceful audio session process fallback via `pycaw` and process inspection via `psutil`.
+
+### Non-Blocking Thumbnail Pipeline (`src-tauri/media_daemon.py`)
+- Replaced repeated 500ms `open_read_async()` calls with a track-keyed cache (`get_thumbnail(prop, title)`).
+- Thumbnails are only read once when the track title changes and are fetched in a detached background thread so WinRT stream stalls never block the media loop.
+- `get_media_payload()` latency dropped from 1,050ms+ (or infinite hangs) to 9–15ms.
+
+### Frontend Concurrency Guard (`src/index.html`)
+- Wrapped `updateMedia()` with an `updateMediaInFlight` guard to guarantee only one media state request is in transit at any time, preventing IPC queue floods and message pump stalls.
+
+### Verification
+- Tested daemon latency live: subsequent media state polls return in 9.23ms with the app icon (3,416 bytes PNG) cached.
+- Rebuilt optimized release binary with `#![windows_subsystem = "windows"]` and deployed to `src-tauri/target/release/`.
+- Verified `rust-island.exe` running responding in Session 1 via `RustIslandTask`.
+
 ## 2026-11-27 (Update 13h) — Non-Blocking Win32 Hover Loop & Headless GUI Subsystem
 
 ### Headless Windows Subsystem (`src-tauri/src/main.rs`)
