@@ -148,6 +148,111 @@
       text-overflow: ellipsis;
     }
 
+    /* DYNAMIC MINI LYRICS ISLAND */
+    #island.lyrics-active:not(.expanded):not(.toast-active) {
+      width: 380px;
+      height: 34px;
+      border-radius: 0 0 16px 16px;
+      background: #000000;
+      border-color: rgba(255, 255, 255, 0.22);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.72), 0 0 14px var(--accent-soft, rgba(243, 166, 190, 0.28));
+    }
+    .pill-lyrics-bar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 34px;
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      gap: 10px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+      transform: translateY(-4px) scale(0.96);
+      z-index: 4;
+      cursor: pointer;
+    }
+    #island.lyrics-active:not(.expanded):not(.toast-active) .pill-lyrics-bar {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0) scale(1);
+    }
+    #island.lyrics-active:not(.expanded):not(.toast-active) .pill-notch-bar {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .lyrics-pill-icon {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      overflow: hidden;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+      color: var(--accent, #f3a6be);
+    }
+    .lyrics-pill-icon img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .lyrics-pill-icon svg {
+      width: 12px;
+      height: 12px;
+    }
+    .lyrics-pill-content {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-width: 0;
+      flex: 1;
+      line-height: 1.2;
+    }
+    .lyrics-pill-text {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      letter-spacing: -0.01em;
+      transition: opacity 0.15s ease;
+    }
+    .lyrics-pill-meta {
+      font-size: 9px;
+      color: var(--accent, rgba(243, 166, 190, 0.85));
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 500;
+    }
+    .lyrics-pill-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 2.5px;
+      height: 12px;
+      padding-right: 4px;
+      flex-shrink: 0;
+    }
+    .lyrics-bar {
+      width: 2.5px;
+      height: 100%;
+      background: var(--accent, #f3a6be);
+      border-radius: 1.5px;
+      animation: lyricsBarBounce 0.8s ease-in-out infinite alternate;
+    }
+    .lyrics-bar:nth-child(2) { animation-delay: 0.2s; }
+    .lyrics-bar:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes lyricsBarBounce {
+      0% { height: 25%; }
+      100% { height: 100%; }
+    }
+
     /* OPEN CARD: hangs from the top edge, round only at the bottom */
     #island.expanded {
       width: 480px;
@@ -1674,6 +1779,18 @@
         <div class="toast-pill-body" id="toastPillBody">Message</div>
       </div>
     </div>
+    <div class="pill-lyrics-bar" id="pillLyricsBar" title="Click to view full lyrics card">
+      <div class="lyrics-pill-icon" id="lyricsPillIcon"></div>
+      <div class="lyrics-pill-content">
+        <div class="lyrics-pill-text" id="lyricsPillText">Synced lyrics ready</div>
+        <div class="lyrics-pill-meta" id="lyricsPillMeta">Now Playing</div>
+      </div>
+      <div class="lyrics-pill-bars">
+        <div class="lyrics-bar"></div>
+        <div class="lyrics-bar"></div>
+        <div class="lyrics-bar"></div>
+      </div>
+    </div>
     <div class="ambient-glow"></div>
 
     <div class="card-content">
@@ -1995,6 +2112,8 @@
     document.getElementById('volIcon').innerHTML = getVolumeIcon(volumePct);
     document.getElementById('micIcon').innerHTML = svg('mic', 13);
     document.getElementById('searchIcon').innerHTML = svg('search', 14);
+    const lyricsPillIcon = document.getElementById('lyricsPillIcon');
+    if (lyricsPillIcon) lyricsPillIcon.innerHTML = svg('music', 12);
     const icoCpu = document.getElementById('icoCpu');
     if (icoCpu) icoCpu.innerHTML = svg('cpu', 11);
     const icoRam = document.getElementById('icoRam');
@@ -2448,11 +2567,15 @@
             img.style.display = 'block';
             placeholder.style.display = 'none';
             extractArtworkAccent(img);
+            const pIcon = document.getElementById('lyricsPillIcon');
+            if (pIcon) pIcon.innerHTML = `<img src="${img.src}" />`;
           } else {
             img.style.display = 'none';
             img.removeAttribute('src');
             placeholder.style.display = 'flex';
             resetMediaAccent();
+            const pIcon = document.getElementById('lyricsPillIcon');
+            if (pIcon) pIcon.innerHTML = svg('music', 12);
           }
         }
 
@@ -2544,6 +2667,8 @@
           const vm = document.getElementById('viewMedia');
           if (vm) vm.classList.remove('lyrics-mode');
           btn.classList.remove('active');
+          island.classList.remove('lyrics-active');
+          invoke('set_lyrics_island_active', { active: false }).catch(() => {});
         }
       } else {
         btn.title = title || 'Synced Lyrics';
@@ -2713,7 +2838,7 @@
     }
 
     function syncActiveLyric(curSec) {
-      if (!isLyricsOpen || !lyricsData || lyricsData.length === 0) return;
+      if (!lyricsData || lyricsData.length === 0) return;
       if (lyricsData[0].time < 0) return;
 
       let matchIdx = -1;
@@ -2727,17 +2852,25 @@
 
       if (matchIdx !== activeLyricIndex) {
         activeLyricIndex = matchIdx;
-        const prevActive = document.querySelector('.lyric-line.active');
-        if (prevActive) prevActive.classList.remove('active');
-        if (matchIdx >= 0) {
-          const nextActive = document.getElementById(`lyric-${matchIdx}`);
-          if (nextActive) {
-            nextActive.classList.add('active');
-            const list = document.getElementById('lyricsList');
-            if (list) {
-              const targetTop = nextActive.offsetTop - (list.clientHeight / 2) + (nextActive.clientHeight / 2);
-              list.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+        if (isLyricsOpen) {
+          const prevActive = document.querySelector('.lyric-line.active');
+          if (prevActive) prevActive.classList.remove('active');
+          if (matchIdx >= 0) {
+            const nextActive = document.getElementById(`lyric-${matchIdx}`);
+            if (nextActive) {
+              nextActive.classList.add('active');
+              const list = document.getElementById('lyricsList');
+              if (list) {
+                const targetTop = nextActive.offsetTop - (list.clientHeight / 2) + (nextActive.clientHeight / 2);
+                list.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+              }
             }
+          }
+        }
+        if (matchIdx >= 0 && lyricsData[matchIdx]) {
+          const pillText = document.getElementById('lyricsPillText');
+          if (pillText) {
+            pillText.innerText = lyricsData[matchIdx].text || '♪';
           }
         }
       }
@@ -2763,6 +2896,8 @@
       const viewMedia = document.getElementById('viewMedia');
       if (viewMedia) viewMedia.classList.toggle('lyrics-mode', isLyricsOpen);
       if (btn) btn.classList.toggle('active', isLyricsOpen);
+      island.classList.toggle('lyrics-active', isLyricsOpen);
+      invoke('set_lyrics_island_active', { active: isLyricsOpen }).catch(() => {});
       window.scrollTo(0, 0);
       if (document.documentElement) document.documentElement.scrollTop = 0;
       if (document.body) document.body.scrollTop = 0;
@@ -2773,6 +2908,8 @@
         if (title && title !== 'Nothing playing') {
           fetchLyrics(title, artist);
         }
+        const pillMeta = document.getElementById('lyricsPillMeta');
+        if (pillMeta && title) pillMeta.innerText = artist ? `${artist} • ${title}` : title;
       }
     }
 
@@ -3659,6 +3796,16 @@
         if (island.classList.contains('toast-active')) {
           toastDismissTimer = setTimeout(dismissToast, 2000);
         }
+      };
+    }
+
+    const pillLyricsBar = document.getElementById('pillLyricsBar');
+    if (pillLyricsBar) {
+      pillLyricsBar.onclick = (e) => {
+        e.stopPropagation();
+        window.expandIsland && window.expandIsland(true);
+        invoke('toggle_expand').catch(() => {});
+        switchTab('media');
       };
     }
 

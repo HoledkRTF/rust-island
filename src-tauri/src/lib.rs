@@ -156,6 +156,7 @@ struct AppState {
     /// Set from the tray icon: keeps the card open regardless of the pointer.
     pinned: AtomicBool,
     toast_active: AtomicBool,
+    lyrics_active: AtomicBool,
 }
 
 impl AppState {
@@ -1207,9 +1208,14 @@ fn trigger_test_toast(app: tauri::AppHandle) {
     let _ = app.emit("island-notification", &payload);
 }
 
+#[tauri::command]
+fn set_lyrics_island_active(active: bool, state: tauri::State<AppState>) {
+    state.lyrics_active.store(active, Ordering::Relaxed);
+}
+
 /// True when the OS cursor sits on the part of the window that is drawn:
 /// the visible pill with generous hover margins while resting, the whole card while open.
-fn cursor_on_island(hwnd: windows::Win32::Foundation::HWND, expanded: bool, toast_active: bool) -> bool {
+fn cursor_on_island(hwnd: windows::Win32::Foundation::HWND, expanded: bool, toast_active: bool, lyrics_active: bool) -> bool {
     let mut rect = RECT::default();
     if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() {
         return false;
@@ -1233,6 +1239,13 @@ fn cursor_on_island(hwnd: windows::Win32::Foundation::HWND, expanded: bool, toas
     if toast_active {
         let hover_w = ((340.0 + 24.0) * scale) as i32;
         let hover_h = ((34.0 + 10.0) * scale) as i32;
+        let left = rect.left + (win_w - hover_w) / 2;
+        return x >= left && x < left + hover_w && y >= rect.top && y < rect.top + hover_h;
+    }
+
+    if lyrics_active {
+        let hover_w = ((380.0 + 24.0) * scale) as i32;
+        let hover_h = ((36.0 + 10.0) * scale) as i32;
         let left = rect.left + (win_w - hover_w) / 2;
         return x >= left && x < left + hover_w && y >= rect.top && y < rect.top + hover_h;
     }
@@ -1280,7 +1293,8 @@ fn spawn_hover_monitor(app: tauri::AppHandle) {
 
             let pinned = window.state::<AppState>().pinned.load(Ordering::Relaxed);
             let toast_active = window.state::<AppState>().toast_active.load(Ordering::Relaxed);
-            let hovered = cursor_on_island(hwnd, expanded, toast_active) || pinned;
+            let lyrics_active = window.state::<AppState>().lyrics_active.load(Ordering::Relaxed);
+            let hovered = cursor_on_island(hwnd, expanded, toast_active, lyrics_active) || pinned;
             let want_click_through = !hovered;
 
             if click_through != Some(want_click_through) {
@@ -1567,6 +1581,7 @@ pub fn run() {
             expanded: AtomicBool::new(false),
             pinned: AtomicBool::new(false),
             toast_active: AtomicBool::new(false),
+            lyrics_active: AtomicBool::new(false),
         })
         .setup(|app| {
             // Prefer the daemon script shipped next to the executable (bundled resource).
@@ -1622,6 +1637,7 @@ pub fn run() {
             island_state,
             toggle_expand,
             set_toast_active,
+            set_lyrics_island_active,
             trigger_test_toast,
             get_mic_mute,
             toggle_mic_mute,
