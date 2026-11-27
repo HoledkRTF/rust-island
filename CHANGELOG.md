@@ -1,5 +1,11 @@
 # rust-island Changelog
 
+## 2026-11-27 — Restore Hover Over Fullscreen Browsers
+
+- Browser fullscreen (including F11 and fullscreen YouTube pages) no longer defaults to game mode, so the island remains hoverable instead of staying click-through.
+- Explicit saved per-browser **Notch off** choices are still respected; fullscreen games continue using the prompt and click-through behavior.
+- Removed synchronous WebView `eval()` calls from the background hover thread; it now updates the UI through the existing Tauri event listener, avoiding a message-loop stall on hover transitions.
+
 ## 2026-11-27 (Update 13m) — Keep Click-Through Latched Through Island Focus
 
 ### Root Cause

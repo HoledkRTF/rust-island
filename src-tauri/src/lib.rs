@@ -1223,11 +1223,9 @@ fn island_state(state: tauri::State<AppState>) -> bool {
 /// Idempotent open request from the UI. The hover monitor owns collapsing, so a
 /// duplicate open must not flip the shared state back to closed.
 #[tauri::command]
-fn expand_island(app: tauri::AppHandle, window: tauri::WebviewWindow, state: tauri::State<AppState>) -> bool {
+fn expand_island(app: tauri::AppHandle, state: tauri::State<AppState>) -> bool {
     state.expanded.store(true, Ordering::Relaxed);
     let _ = app.emit("island-expanded", true);
-    let _ = window.emit("island-expanded", true);
-    let _ = window.eval("window.expandIsland && window.expandIsland(true);");
     true
 }
 
@@ -1518,6 +1516,21 @@ fn save_fullscreen_decisions(path: &Path, decisions: &HashMap<String, bool>) {
     }
 }
 
+fn is_browser_app(app: &ForegroundApp) -> bool {
+    let exe = app.key.rsplit(['\\', '/']).next().unwrap_or(&app.key);
+    matches!(
+        exe,
+        "arc.exe"
+            | "brave.exe"
+            | "chrome.exe"
+            | "firefox.exe"
+            | "msedge.exe"
+            | "opera.exe"
+            | "vivaldi.exe"
+            | "zen.exe"
+    )
+}
+
 fn close_fullscreen_prompt(state: &AppState, app: &tauri::AppHandle) {
     let was_open = state.fullscreen_prompt.lock().unwrap().take().is_some();
     *state.prompt_until.lock().unwrap() = None;
@@ -1550,6 +1563,19 @@ fn refresh_gaming_state(state: &AppState, app: &tauri::AppHandle, hwnd: HWND) ->
     }
 
     let foreground = fullscreen_foreground_app(hwnd);
+    if let Some(foreground) = foreground.as_ref().filter(|app| is_browser_app(app)) {
+        // Browser fullscreen is commonly just F11/YouTube, not a game. Leave
+        // hover available by default; retain an explicit saved per-app choice.
+        let decision = state
+            .fullscreen_decisions
+            .lock()
+            .unwrap()
+            .get(&foreground.key)
+            .copied();
+        *state.active_fullscreen_app.lock().unwrap() = None;
+        close_fullscreen_prompt(state, app);
+        return decision == Some(false);
+    }
     let foreground = match foreground {
         Some(foreground) => {
             *state.active_fullscreen_app.lock().unwrap() = Some(foreground.clone());
@@ -1647,6 +1673,8 @@ fn set_click_through(hwnd: windows::Win32::Foundation::HWND, click_through: bool
 /// Opens the card when the pointer rests on the pill and closes it when the
 /// pointer leaves, while keeping the window click-through the rest of the time
 /// so it never swallows clicks meant for the app underneath.
+/// UI updates are sent through Tauri events; never synchronously eval the
+/// WebView from this worker thread, which can stall the WebView message loop.
 fn spawn_hover_monitor(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let mut expanded_at = Instant::now();
@@ -1691,8 +1719,6 @@ fn spawn_hover_monitor(app: tauri::AppHandle) {
                     expanded_at = Instant::now();
                     state.expanded.store(false, Ordering::Relaxed);
                     let _ = app.emit("island-expanded", false);
-                    let _ = window.emit("island-expanded", false);
-                    let _ = window.eval("window.expandIsland && window.expandIsland(false);");
                 }
                 gaming_prev = true;
                 let prompt_open = state.fullscreen_prompt.lock().unwrap().is_some();
@@ -1718,14 +1744,10 @@ fn spawn_hover_monitor(app: tauri::AppHandle) {
                     expanded_at = Instant::now();
                     state.expanded.store(true, Ordering::Relaxed);
                     let _ = app.emit("island-expanded", true);
-                    let _ = window.emit("island-expanded", true);
-                    let _ = window.eval("window.expandIsland && window.expandIsland(true);");
                 }
             } else if !hovered && is_open && expanded_at.elapsed() > Duration::from_millis(250) {
                 state.expanded.store(false, Ordering::Relaxed);
                 let _ = app.emit("island-expanded", false);
-                let _ = window.emit("island-expanded", false);
-                let _ = window.eval("window.expandIsland && window.expandIsland(false);");
             }
         }
     });
@@ -2122,6 +2144,21 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_fullscreen_is_not_game_mode_by_default() {
+        let browser = ForegroundApp {
+            key: r"c:\program files\zen browser\zen.exe".into(),
+            name: "YouTube".into(),
+        };
+        let game = ForegroundApp {
+            key: r"c:\games\example\game.exe".into(),
+            name: "Example Game".into(),
+        };
+
+        assert!(is_browser_app(&browser));
+        assert!(!is_browser_app(&game));
+    }
 
     #[test]
     fn formats_ages_and_sizes() {
