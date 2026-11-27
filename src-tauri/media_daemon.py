@@ -47,49 +47,30 @@ _internal_pos = 0.0
 _last_pos_time = None
 _last_track_title = ""
 
-_last_thumb_title = None
-_cached_thumb_b64 = None
-_thumb_lock = threading.Lock()
-_thumb_fetching = False
+_thumb_cache = {}
 
-def _fetch_thumbnail_worker(ref, track_title):
-    global _cached_thumb_b64, _thumb_fetching
-    try:
-        async def _read():
-            stream = await ref.open_read_async()
-            reader = DataReader(stream)
-            await reader.load_async(stream.size)
-            buf = bytearray(stream.size)
-            reader.read_bytes(buf)
-            return base64.b64encode(buf).decode('ascii')
-
-        loop = asyncio.new_event_loop()
-        b64 = loop.run_until_complete(_read())
-        loop.close()
-        with _thumb_lock:
-            if _last_thumb_title == track_title:
-                _cached_thumb_b64 = b64
-    except Exception:
-        pass
-    finally:
-        with _thumb_lock:
-            _thumb_fetching = False
-
-def get_thumbnail(prop, title):
-    """Non-blocking: cached per track and fetched in a background daemon thread."""
-    global _last_thumb_title, _cached_thumb_b64, _thumb_fetching
-    with _thumb_lock:
-        if title != _last_thumb_title:
-            _last_thumb_title = title
-            _cached_thumb_b64 = None
-            if prop and prop.thumbnail and not _thumb_fetching:
-                _thumb_fetching = True
-                threading.Thread(
-                    target=_fetch_thumbnail_worker,
-                    args=(prop.thumbnail, title),
-                    daemon=True
-                ).start()
-        return _cached_thumb_b64
+async def get_thumbnail_async(prop, title):
+    """Fast non-blocking read of thumbnail stream with per-track in-memory caching."""
+    if not title:
+        return None
+    if title in _thumb_cache:
+        return _thumb_cache[title]
+    if prop and prop.thumbnail:
+        try:
+            async def _read():
+                stream = await prop.thumbnail.open_read_async()
+                reader = DataReader(stream)
+                await reader.load_async(stream.size)
+                buf = bytearray(stream.size)
+                reader.read_bytes(buf)
+                return base64.b64encode(buf).decode('ascii')
+            b64 = await asyncio.wait_for(_read(), timeout=0.8)
+            if b64:
+                _thumb_cache[title] = b64
+                return b64
+        except Exception:
+            pass
+    return None
 
 _ICON_PS = r"""
 $ErrorActionPreference = 'SilentlyContinue'
@@ -298,57 +279,70 @@ def _resolve_duration_worker(track_title, artist):
         with _duration_lock:
             _duration_resolving.discard(track_title)
 
+def find_uwp_icon(aumid):
+    """Resolve UWP / MSIX packaged apps (e.g. Arc: TheBrowserCompany.Arc_ttt1ap7aakyb4!Arc) to their PNG logo."""
+    if not aumid:
+        return None
+    pkg_part = aumid.split('!')[0]
+    pkg_prefix = pkg_part.split('_')[0].lower()
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        base = r'Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages'
+        try:
+            with winreg.OpenKey(hive, base) as k:
+                num = winreg.QueryInfoKey(k)[0]
+                for i in range(num):
+                    sub = winreg.EnumKey(k, i)
+                    if sub.lower().startswith(pkg_prefix):
+                        with winreg.OpenKey(hive, f'{base}\\{sub}') as pk:
+                            root, _ = winreg.QueryValueEx(pk, 'PackageRootFolder')
+                            if os.path.isdir(root):
+                                assets_dir = os.path.join(root, 'assets')
+                                if os.path.isdir(assets_dir):
+                                    files = os.listdir(assets_dir)
+                                    pref = [f for f in files if ('48' in f or '44' in f) and 'unplated' not in f and f.endswith('.png')]
+                                    if not pref:
+                                        pref = [f for f in files if f.endswith('.png') and 'applist' in f.lower()]
+                                    if not pref:
+                                        pref = [f for f in files if f.endswith(('.png', '.ico'))]
+                                    if pref:
+                                        with open(os.path.join(assets_dir, pref[0]), 'rb') as imgf:
+                                            return base64.b64encode(imgf.read()).decode('ascii')
+        except Exception:
+            pass
+    return None
+
 def resolve_app_icon(aumid):
     """Resolves an AUMID or process to base64 icon using native Win32 first, fallback second."""
     if not aumid:
         return None
 
-    # 1. Direct file path
+    # 1. Check UWP / MSIX package assets (handles Arc Browser, Spotify from Store, etc.)
+    b64_uwp = find_uwp_icon(aumid)
+    if b64_uwp:
+        return b64_uwp
+
+    # 2. Direct file path
     if os.path.isfile(aumid):
         b64 = extract_exe_icon(aumid)
         if b64:
             return b64
 
-    # 2. Check registered AUMID in Windows Registry (e.g. Zen Browser / Firefox installation hash)
+    # 3. Check registered AUMID in Windows Registry (e.g. Zen Browser / Firefox installation hash)
     aumid_exe = find_exe_from_aumid(aumid)
     if aumid_exe and os.path.isfile(aumid_exe):
         b64 = extract_exe_icon(aumid_exe)
         if b64:
             return b64
 
-    # 3. Check active audio session exe (pycaw) - covers browsers with dynamic audio
-    exe = get_active_audio_exe()
-    if exe and os.path.isfile(exe):
-        b64 = extract_exe_icon(exe)
-        if b64:
-            return b64
-
-    # 3. Check any audio session in pycaw (even inactive/paused sessions)
-    try:
-        from pycaw.pycaw import AudioUtilities
-        for session in AudioUtilities.GetAllSessions():
-            try:
-                if session.Process:
-                    pexe = session.Process.exe()
-                    if pexe and os.path.isfile(pexe):
-                        low = pexe.lower()
-                        if any(k in low for k in ['zen', 'chrome', 'edge', 'firefox', 'brave', 'opera', 'spotify', 'vlc', 'music', 'itunes']):
-                            b64 = extract_exe_icon(pexe)
-                            if b64:
-                                return b64
-            except Exception:
-                continue
-    except Exception:
-        pass
-
     # 4. Match running processes via psutil
     if psutil:
         try:
-            target = aumid.lower().replace('.exe', '')
+            # Handle AUMID formats: 'TheBrowserCompany.Arc_...!Arc' -> 'Arc'
+            target_name = aumid.split('!')[-1].lower().replace('.exe', '')
             for p in psutil.process_iter(['name', 'exe']):
                 try:
                     pname = (p.info.get('name') or '').lower().replace('.exe', '')
-                    if pname == target or target in pname:
+                    if pname == target_name:
                         pexe = p.info.get('exe')
                         if pexe and os.path.isfile(pexe):
                             b64 = extract_exe_icon(pexe)
@@ -359,7 +353,14 @@ def resolve_app_icon(aumid):
         except Exception:
             pass
 
-    # 5. PowerShell extraction (only as fallback, safely in background thread)
+    # 5. Check active audio session exe (pycaw) - only when actively emitting sound
+    exe = get_active_audio_exe()
+    if exe and os.path.isfile(exe):
+        b64 = extract_exe_icon(exe)
+        if b64:
+            return b64
+
+    # 6. PowerShell extraction (only as fallback, safely in background thread)
     b64 = _extract_icon_ps(aumid)
     if b64:
         return b64
@@ -493,7 +494,7 @@ async def get_media_payload():
             "position_secs": cur_s,
             "duration_secs": end_s,
             "playback_rate": rate,
-            "thumbnail_base64": get_thumbnail(prop, title),
+            "thumbnail_base64": await get_thumbnail_async(prop, title),
             "app_icon_base64": get_app_icon(cur.source_app_user_model_id)
         }
     except Exception:

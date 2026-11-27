@@ -2240,6 +2240,8 @@
     let mediaPlaying = false;
     let mediaPlaybackRate = 1.0;
     let trackDuration = 0;
+    let lastMediaPosition = 0;
+    let lastMediaPositionTime = performance.now();
     let lastThumb = '';
     let lastAppIcon = '';
     let mediaAccent = null;
@@ -2544,6 +2546,10 @@
         hasTrack = !!data.title && data.title !== 'Nothing playing';
         if (hasTrack) {
           const cur = data.position_secs || 0;
+          if (Math.abs(cur - lastMediaPosition) > 1.2 || !mediaPlaying) {
+            lastMediaPosition = cur;
+            lastMediaPositionTime = performance.now();
+          }
           if (trackDuration > 0) {
             const end = trackDuration;
             progress = Math.min(1.0, Math.max(0, cur / end));
@@ -2845,9 +2851,12 @@
       if (!lyricsData || lyricsData.length === 0) return;
       if (lyricsData[0].time < 0) return;
 
+      // Compensate for playback polling latency and vocal anticipation lead time (0.50s)
+      const adjustedTime = curSec + 0.50;
+
       let matchIdx = -1;
       for (let i = 0; i < lyricsData.length; i++) {
-        if (lyricsData[i].time <= curSec) {
+        if (lyricsData[i].time <= adjustedTime) {
           matchIdx = i;
         } else {
           break;
@@ -2880,13 +2889,26 @@
       }
     }
 
+    function updateSmoothLyrics() {
+      if (hasTrack && mediaPlaying && lastMediaPosition >= 0) {
+        const elapsed = (performance.now() - lastMediaPositionTime) / 1000;
+        const smoothSec = lastMediaPosition + (elapsed * mediaPlaybackRate);
+        syncActiveLyric(smoothSec);
+      }
+      requestAnimationFrame(updateSmoothLyrics);
+    }
+    requestAnimationFrame(updateSmoothLyrics);
+
     function seekToLyric(timeSec) {
       if (timeSec < 0) return;
+      lastMediaPosition = timeSec;
+      lastMediaPositionTime = performance.now();
       invoke('media_seek', { secs: Math.floor(timeSec) }).catch(() => {});
       if (trackDuration > 0) {
         progress = Math.min(1.0, Math.max(0, timeSec / trackDuration));
         displayProgress = progress;
       }
+      syncActiveLyric(timeSec);
       setTimeout(updateMedia, 180);
     }
 
