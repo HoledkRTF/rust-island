@@ -42,9 +42,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowLongW, GetWindowRect,
-    GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PeekMessageW, SetWindowLongW,
-    GWL_EXSTYLE, GWL_STYLE, MSG, PM_NOREMOVE, WM_HOTKEY, WS_CAPTION, WS_EX_TRANSPARENT,
-    WS_THICKFRAME,
+    GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PeekMessageW, GWL_STYLE, MSG,
+    PM_NOREMOVE, WM_HOTKEY, WS_CAPTION, WS_THICKFRAME,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -1655,19 +1654,11 @@ fn refresh_gaming_state(state: &AppState, app: &tauri::AppHandle, hwnd: HWND) ->
     }
 }
 
-fn set_click_through(hwnd: windows::Win32::Foundation::HWND, click_through: bool) {
-    unsafe {
-        let cur = GetWindowLongW(hwnd, GWL_EXSTYLE);
-        let flag = WS_EX_TRANSPARENT.0 as i32;
-        let next = if click_through {
-            cur | flag
-        } else {
-            cur & !flag
-        };
-        if cur != next {
-            SetWindowLongW(hwnd, GWL_EXSTYLE, next);
-        }
-    }
+fn set_click_through(window: &tauri::WebviewWindow, click_through: bool) {
+    // Keep Tao's internal IGNORE_CURSOR_EVENT flag in sync with Windows. Editing
+    // WS_EX_TRANSPARENT directly leaves Tao believing the window is still
+    // click-through, which can prevent the notch from receiving hover input.
+    let _ = window.set_ignore_cursor_events(click_through);
 }
 
 /// Opens the card when the pointer rests on the pill and closes it when the
@@ -1724,7 +1715,7 @@ fn spawn_hover_monitor(app: tauri::AppHandle) {
                 let prompt_open = state.fullscreen_prompt.lock().unwrap().is_some();
                 let want_click_through = !(prompt_open && cursor_on_prompt(hwnd));
                 if click_through != Some(want_click_through) {
-                    set_click_through(hwnd, want_click_through);
+                    set_click_through(&window, want_click_through);
                     click_through = Some(want_click_through);
                 }
                 continue;
@@ -1735,7 +1726,7 @@ fn spawn_hover_monitor(app: tauri::AppHandle) {
             let want_click_through = !hovered;
 
             if click_through != Some(want_click_through) {
-                set_click_through(hwnd, want_click_through);
+                set_click_through(&window, want_click_through);
                 click_through = Some(want_click_through);
             }
 
