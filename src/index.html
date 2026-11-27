@@ -2268,13 +2268,19 @@
           trackDuration = 0;
         }
 
-        hasTrack = trackDuration > 0 && !!data.title && data.title !== 'Nothing playing';
+        hasTrack = !!data.title && data.title !== 'Nothing playing';
         if (hasTrack) {
           const cur = data.position_secs || 0;
-          const end = trackDuration;
-          progress = Math.min(1.0, Math.max(0, cur / end));
-          document.getElementById('timeCur').innerText = formatTime(cur);
-          document.getElementById('timeRem').innerText = '-' + formatTime(Math.max(0, end - cur));
+          if (trackDuration > 0) {
+            const end = trackDuration;
+            progress = Math.min(1.0, Math.max(0, cur / end));
+            document.getElementById('timeCur').innerText = formatTime(cur);
+            document.getElementById('timeRem').innerText = '-' + formatTime(Math.max(0, end - cur));
+          } else {
+            progress = 0;
+            document.getElementById('timeCur').innerText = formatTime(cur);
+            document.getElementById('timeRem').innerText = '';
+          }
           syncActiveLyric(cur);
         } else {
           // Idle: no times to show, so the row keeps just the volume bar.

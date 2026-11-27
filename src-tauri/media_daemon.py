@@ -7,7 +7,7 @@ import io
 import time
 import threading
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
+import winreg
 from datetime import datetime, timezone
 
 import win32gui
@@ -21,6 +21,11 @@ try:
 except ImportError:
     psutil = None
 
+try:
+    import yt_dlp
+except ImportError:
+    yt_dlp = None
+
 from winrt.windows.media.control import (
     GlobalSystemMediaTransportControlsSessionManager as MediaManager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus
@@ -28,6 +33,8 @@ from winrt.windows.media.control import (
 from winrt.windows.storage.streams import DataReader
 
 _duration_cache = {}
+_duration_resolving = set()
+_duration_lock = threading.Lock()
 _icon_cache = {}          # aumid -> (timestamp, b64_or_none)
 _resolving_set = set()
 _icon_lock = threading.Lock()
@@ -35,6 +42,10 @@ _last_session_title = ""
 _last_raw_pos = 0.0
 _last_update_time = None
 _detected_rate = 1.0
+
+_internal_pos = 0.0
+_last_pos_time = None
+_last_track_title = ""
 
 _last_thumb_title = None
 _cached_thumb_b64 = None
@@ -235,6 +246,58 @@ def get_active_audio_exe():
     except Exception:
         return None
 
+def find_exe_from_aumid(aumid):
+    """Resolve opaque browser AUMIDs (e.g. Zen/Firefox F0DC299D809B9700) to actual exe path via registry."""
+    if not aumid:
+        return None
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(hive, r"Software\Classes") as classes:
+                num_subkeys = winreg.QueryInfoKey(classes)[0]
+                for i in range(num_subkeys):
+                    sname = winreg.EnumKey(classes, i)
+                    if aumid.lower() in sname.lower():
+                        cmd_path = f"Software\\Classes\\{sname}\\shell\\open\\command"
+                        try:
+                            with winreg.OpenKey(hive, cmd_path) as k:
+                                val, _ = winreg.QueryValueEx(k, "")
+                                if val:
+                                    parts = val.split(".exe")
+                                    if len(parts) > 1:
+                                        raw = (parts[0] + ".exe").strip(' "')
+                                        if os.path.isfile(raw):
+                                            return raw
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+    return None
+
+def _resolve_duration_worker(track_title, artist):
+    """Background worker to query track duration for streams/browsers that do not report WinRT end_time."""
+    try:
+        if yt_dlp is None:
+            return
+        query = f"ytsearch1:{track_title} {artist}".strip()
+        ydl_opts = {
+            'quiet': True,
+            'extract_flat': True,
+            'skip_download': True,
+            'socket_timeout': 6,
+        }
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(query, download=False)
+            if info and 'entries' in info and len(info['entries']) > 0:
+                dur = info['entries'][0].get('duration')
+                if dur and dur > 0:
+                    with _duration_lock:
+                        _duration_cache[track_title] = int(dur)
+    except Exception:
+        pass
+    finally:
+        with _duration_lock:
+            _duration_resolving.discard(track_title)
+
 def resolve_app_icon(aumid):
     """Resolves an AUMID or process to base64 icon using native Win32 first, fallback second."""
     if not aumid:
@@ -246,7 +309,14 @@ def resolve_app_icon(aumid):
         if b64:
             return b64
 
-    # 2. Check active audio session exe (pycaw) - covers browsers with cryptic AUMIDs (e.g. Zen, Chrome, Edge)
+    # 2. Check registered AUMID in Windows Registry (e.g. Zen Browser / Firefox installation hash)
+    aumid_exe = find_exe_from_aumid(aumid)
+    if aumid_exe and os.path.isfile(aumid_exe):
+        b64 = extract_exe_icon(aumid_exe)
+        if b64:
+            return b64
+
+    # 3. Check active audio session exe (pycaw) - covers browsers with dynamic audio
     exe = get_active_audio_exe()
     if exe and os.path.isfile(exe):
         b64 = extract_exe_icon(exe)
@@ -331,6 +401,7 @@ def get_app_icon(aumid):
 
 async def get_media_payload():
     global _last_session_title, _last_raw_pos, _last_update_time, _detected_rate
+    global _internal_pos, _last_pos_time, _last_track_title
     try:
         mgr = await MediaManager.request_async()
         cur = mgr.get_current_session()
@@ -344,6 +415,12 @@ async def get_media_payload():
         playing = (info.playback_status == PlaybackStatus.PLAYING) if info else False
         title = prop.title or ""
         artist = prop.artist or ""
+
+        now = time.time()
+        if title != _last_track_title:
+            _last_track_title = title
+            _internal_pos = 0.0
+            _last_pos_time = now
 
         # Measure / detect real playback speed (Chrome/Edge report 0.0 to WinRT for custom video speeds like 1.25x)
         rate = 1.0
@@ -371,25 +448,43 @@ async def get_media_payload():
         else:
             rate = _detected_rate
 
-        cur_s = 0
+        # 1. Resolve duration (WinRT -> cache -> background query via yt-dlp)
         end_s = 0
-        if tl and tl.end_time:
+        if tl and tl.end_time and tl.end_time.total_seconds() > 0:
             end_s = int(tl.end_time.total_seconds())
+            if title:
+                with _duration_lock:
+                    _duration_cache[title] = end_s
+        elif title:
+            with _duration_lock:
+                if title in _duration_cache:
+                    end_s = _duration_cache[title]
+                elif title not in _duration_resolving:
+                    _duration_resolving.add(title)
+                    threading.Thread(target=_resolve_duration_worker, args=(title, artist), daemon=True).start()
 
-        if end_s > 0 and title:
-            _duration_cache[title] = end_s
-        elif title in _duration_cache:
-            end_s = _duration_cache[title]
-
-        if end_s > 0:
-            pos = tl.position.total_seconds() if (tl and tl.position) else 0.0
-            # Browsers (Chrome/Edge) send position as a snapshot at last_updated_time.
+        # 2. Track playback position (supports both WinRT-reporting browsers and non-reporting browsers like Zen/Firefox)
+        has_winrt_pos = (tl and tl.position and tl.position.total_seconds() > 0)
+        if has_winrt_pos:
+            pos = tl.position.total_seconds()
             if playing and tl and tl.last_updated_time and tl.last_updated_time.year >= 2000:
                 tz = tl.last_updated_time.tzinfo or timezone.utc
                 elapsed = (datetime.now(tz) - tl.last_updated_time).total_seconds()
                 if elapsed > 0:
                     pos += elapsed * rate
-            cur_s = max(0, min(end_s, int(pos)))
+            _internal_pos = pos
+            _last_pos_time = now
+        else:
+            # For browsers like Zen/Firefox that report 0:00:00 position, advance our internal elapsed clock when playing
+            if playing and _last_pos_time is not None:
+                dt = now - _last_pos_time
+                if dt > 0:
+                    _internal_pos += dt * rate
+            _last_pos_time = now
+
+        cur_s = int(_internal_pos)
+        if end_s > 0:
+            cur_s = max(0, min(end_s, cur_s))
 
         return {
             "title": title,
@@ -405,9 +500,11 @@ async def get_media_payload():
         return {}
 
 async def seek(position_secs):
-    global _last_update_time, _last_raw_pos
+    global _last_update_time, _last_raw_pos, _internal_pos, _last_pos_time
     _last_update_time = None
     _last_raw_pos = float(position_secs)
+    _internal_pos = float(position_secs)
+    _last_pos_time = time.time()
     try:
         mgr = await MediaManager.request_async()
         cur = mgr.get_current_session()

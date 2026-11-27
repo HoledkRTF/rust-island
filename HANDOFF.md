@@ -1,6 +1,6 @@
 # Project Handoff & Session State
 
-**Timestamp:** 2026-11-27 07:15 IST  
+**Timestamp:** 2026-11-27 07:31 IST  
 **Primary Project Root:** `C:\Users\clint\Documents\antigravity\rust-island`  
 **Application:** `rust-island` (Windows Dynamic Island desktop app built with Tauri v2 + Rust + Vanilla JS/HTML/CSS)  
 
@@ -19,11 +19,11 @@
 
 ## 2. Active Process & Runtime Constraints
 
-- **Running Binary:** `rust-island.exe` (Session 1) - built from Update 13i
+- **Running Binary:** `rust-island.exe` (Session 1) - built from Update 13j
 - **Startup on PC Boot / Logon:** Configured via `RustIslandTask` (`LogonTrigger`), starts automatically on user login with no battery restrictions and no execution time limit.
 - **Zero-Console Subsystem:** Configured with unconditional `#![windows_subsystem = "windows"]` in `src-tauri/src/main.rs`, ensuring Windows never opens a terminal window.
 - **Non-Blocking Win32 Hover Detection:** Uses direct `GetWindowRect` and `SetWindowLongW` (`WS_EX_TRANSPARENT`), preventing cross-thread event loop deadlocks.
-- **Non-Blocking Media & Icon Resolution:** Replaced blocking PowerShell and repeated WinRT `open_read_async()` stream queries with native Win32 GDI icon extraction and background worker threads, reducing polling latency from >1s (or infinite lockup) to ~9ms.
+- **Universal Time Tracking & Duration Caching:** Internal elapsed position clock advances in lockstep with playback when browsers like Zen Browser/Firefox omit WinRT timeline properties, and queries total video duration in background via `yt-dlp`.
 - **Zero-Flicker Constraint:**
   - **NEVER** launch via shell `Start-Process`, `cargo run`, or `npm run tauri dev` in normal user interaction as it causes CMD window flashing and cursor spinning in Session 1.
   - **ALWAYS** launch via the pre-configured Windows Scheduled Task:
@@ -43,10 +43,13 @@
 
 ## 3. What Was Recently Completed (Update 13 Series)
 
-1. **Update 13i: Non-Blocking Media Daemon & Zero-Freeze Win32 Icon Pipeline**
-   - **Win32 GDI Icon Extraction:** Replaced synchronous PowerShell lookups with native GDI extraction (`ExtractIconEx` + `CreateCompatibleDC` + `DrawIconEx` + `Pillow`) in Python, returning in ~15–30ms without spawning processes.
-   - **Background Worker Threads:** Asynchronous resolution for app icons (`get_app_icon`) and track thumbnails (`get_thumbnail`), preventing any WinRT stream or COM stall from blocking `get_media_payload()`.
-   - **Frontend Concurrency Guard:** Wrapped `updateMedia()` in `src/index.html` with an `updateMediaInFlight` lock to prevent IPC queue buildup and WebView2 starvation.
+1. **Update 13j: Universal Playback Time Tracking & AUMID Registry Resolution**
+   - **Internal Elapsed Clock:** Restored real-time timekeeping for browsers (Zen Browser / Firefox) that report `0:00:00` for WinRT timeline properties.
+   - **Background Video Duration (`yt-dlp`):** Background resolution for video duration populated to `_duration_cache[title]`, enabling full scrubber and remaining time display.
+   - **Direct AUMID Registry Lookup:** Mapped Zen Browser's hash `F0DC299D809B9700` directly to `zen.exe` in registry, preventing background games (like Conan Sandbox) from hijacking the badge icon.
+   - **Frontend Scrubber Display:** Decoupled `hasTrack` from `trackDuration > 0` so current playback elapsed time is never blanked out.
+2. **Update 13i: Non-Blocking Media Daemon & Zero-Freeze Win32 Icon Pipeline**
+   - Win32 GDI icon extraction, detached background workers for thumbnails and icons, and frontend IPC concurrency lock.
 2. **Update 13h: Non-Blocking Win32 Hover Loop & Headless GUI Subsystem**
    - Direct Win32 APIs for hover monitor and click-through (`GetWindowRect`, `SetWindowLongW`), eliminating Tauri geometry cross-thread deadlocks.
    - Headless Windows Subsystem `#![windows_subsystem = "windows"]` preventing terminal popups on boot.

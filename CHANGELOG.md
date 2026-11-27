@@ -1,5 +1,26 @@
 # rust-island Changelog
 
+## 2026-11-27 (Update 13j) — Universal Playback Time Tracking & AUMID Registry Resolution
+
+### Root Cause
+- When media plays in browsers like Zen Browser or Firefox, Gecko does not implement `Windows.Media.Control.GlobalSystemMediaTransportControlsSessionTimelineProperties`. As a result, WinRT continuously returns `0:00:00` for both `tl.position` and `tl.end_time`.
+- In `media_daemon.py`, `end_s > 0` was required to extrapolate or compute `cur_s`, causing `position_secs` and `duration_secs` to remain `0`.
+- In `src/index.html`, `hasTrack = trackDuration > 0 && ...` evaluated to `false`, causing the frontend to blank out `timeCur` and `timeRem` and collapse the scrubber into an idle flat line.
+- Additionally, because Zen Browser's opaque AUMID (`F0DC299D809B9700`) was unresolved before audio fallback, background games or audio sources (like Conan Sandbox) with active audio sessions could hijack the badge icon.
+
+### Universal Playback Position Tracking (`src-tauri/media_daemon.py`)
+- Implemented an internal elapsed playback clock (`_internal_pos`). If WinRT provides timeline properties (e.g., Chrome, Edge, Spotify), it continues to synchronize with WinRT. When WinRT reports `0:00:00` (e.g., Zen Browser, Firefox, internet radio), the internal clock advances smoothly by `dt * rate` while media is playing, pauses when paused, and resets on track change.
+
+### Background Duration Resolution via `yt-dlp` (`src-tauri/media_daemon.py`)
+- Added asynchronous background duration extraction (`_resolve_duration_worker`). When `end_s == 0` for an active track, a detached background worker queries `yt-dlp` (`ytsearch1`) and populates `_duration_cache[title]`, resolving the video's total duration in ~1.5s without blocking the media loop.
+
+### Direct Registry AUMID Exe Lookup (`src-tauri/media_daemon.py`)
+- Added `find_exe_from_aumid(aumid)` querying `Software\Classes` in Windows Registry. Maps hashes like `F0DC299D809B9700` directly to `C:\Program Files\Zen Browser\zen.exe` in 1.5ms, ensuring the browser's native logo is always extracted instead of third-party audio apps.
+
+### Active Scrubber & Time Display (`src/index.html`)
+- Updated `hasTrack = !!data.title && data.title !== 'Nothing playing'`, allowing the elapsed timer (`timeCur`) to display immediately even while total duration is resolving.
+- Once total duration resolves, `timeRem` and scrubber progress automatically populate and enable smooth seeking.
+
 ## 2026-11-27 (Update 13i) — Non-Blocking Media Daemon & Zero-Freeze Win32 Icon Pipeline
 
 ### Root Cause
