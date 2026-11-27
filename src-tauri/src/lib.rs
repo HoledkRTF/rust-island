@@ -3,8 +3,9 @@ use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use sysinfo::{Networks, System};
@@ -156,7 +157,7 @@ struct ForegroundApp {
 
 struct DaemonConnection {
     child: Child,
-    reader: BufReader<ChildStdout>,
+    responses: Receiver<String>,
 }
 
 struct NetSample {
@@ -247,19 +248,26 @@ impl AppState {
             if writeln!(stdin, "{}", cmd).is_err() || stdin.flush().is_err() {
                 None
             } else {
-                let mut line = String::new();
-                match conn.reader.read_line(&mut line) {
-                    Ok(n) if n > 0 => Some(line.trim().to_string()),
-                    _ => None,
-                }
+                // Never let a stalled Python/WinRT call block the UI command
+                // indefinitely. The stdout reader runs separately so the
+                // timeout also applies while the daemon is still alive.
+                conn.responses
+                    .recv_timeout(Duration::from_secs(2))
+                    .ok()
             }
         };
 
         match response {
             Some(line) if !line.is_empty() => Some(line),
             _ => {
-                // The daemon died or stopped answering: drop it so it is respawned later.
-                *slot = None;
+                // A late response could otherwise be mistaken for the next
+                // command's reply. Kill and discard this daemon, then avoid
+                // respawning it on every UI poll while it is unhealthy.
+                if let Some(mut conn) = slot.take() {
+                    let _ = conn.child.kill();
+                }
+                *self.daemon_retry_after.lock().unwrap() =
+                    Some(Instant::now() + DAEMON_RETRY_AFTER);
                 None
             }
         }
@@ -280,9 +288,24 @@ fn spawn_daemon(script: &Path) -> Option<DaemonConnection> {
             .spawn();
         if let Ok(mut child) = spawned {
             if let Some(stdout) = child.stdout.take() {
+                let (response_tx, response_rx) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(stdout);
+                    loop {
+                        let mut line = String::new();
+                        match reader.read_line(&mut line) {
+                            Ok(n) if n > 0 => {
+                                if response_tx.send(line.trim().to_string()).is_err() {
+                                    break;
+                                }
+                            }
+                            _ => break,
+                        }
+                    }
+                });
                 return Some(DaemonConnection {
                     child,
-                    reader: BufReader::new(stdout),
+                    responses: response_rx,
                 });
             }
         }

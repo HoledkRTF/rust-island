@@ -8,6 +8,8 @@ import time
 import threading
 import subprocess
 import winreg
+import re
+from collections import OrderedDict
 from datetime import datetime, timezone
 
 import win32gui
@@ -30,7 +32,6 @@ from winrt.windows.media.control import (
     GlobalSystemMediaTransportControlsSessionManager as MediaManager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus
 )
-from winrt.windows.storage.streams import DataReader
 
 _duration_cache = {}
 _duration_resolving = set()
@@ -47,30 +48,15 @@ _internal_pos = 0.0
 _last_pos_time = None
 _last_track_title = ""
 
-_thumb_cache = {}
-
-async def get_thumbnail_async(prop, title):
-    """Fast non-blocking read of thumbnail stream with per-track in-memory caching."""
-    if not title:
-        return None
-    if title in _thumb_cache:
-        return _thumb_cache[title]
-    if prop and prop.thumbnail:
-        try:
-            async def _read():
-                stream = await prop.thumbnail.open_read_async()
-                reader = DataReader(stream)
-                await reader.load_async(stream.size)
-                buf = bytearray(stream.size)
-                reader.read_bytes(buf)
-                return base64.b64encode(buf).decode('ascii')
-            b64 = await asyncio.wait_for(_read(), timeout=0.8)
-            if b64:
-                _thumb_cache[title] = b64
-                return b64
-        except Exception:
-            pass
-    return None
+_thumbnail_cache = OrderedDict()
+_thumbnail_resolving = set()
+_thumbnail_retry_after = {}
+_thumbnail_lock = threading.Lock()
+_thumbnail_workers_active = 0
+_THUMBNAIL_CACHE_LIMIT = 12
+_THUMBNAIL_WORKER_LIMIT = 2
+_THUMBNAIL_MAX_BYTES = 10 * 1024 * 1024
+_THUMBNAIL_RETRY_SECONDS = 15.0
 
 _ICON_PS = r"""
 $ErrorActionPreference = 'SilentlyContinue'
@@ -278,6 +264,104 @@ def _resolve_duration_worker(track_title, artist):
     finally:
         with _duration_lock:
             _duration_resolving.discard(track_title)
+
+def _download_youtube_thumbnail(track_title, artist):
+    """Use a bounded YouTube search as fallback for stalled/missing WinRT art."""
+    if yt_dlp is None:
+        return None
+
+    query = f"{track_title} {artist}".strip()
+    opts = {
+        'quiet': True,
+        'no_warnings': True,
+        'extract_flat': True,
+        'skip_download': True,
+        'noplaylist': True,
+        'socket_timeout': 5,
+    }
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        result = ydl.extract_info(f"ytsearch3:{query}", download=False)
+        entries = result.get('entries') if result else None
+        if not entries:
+            return None
+
+        # Search IDs are validated before constructing a fixed-host URL; never
+        # fetch an arbitrary thumbnail URL supplied by a media provider.
+        video_id = next((entry.get('id', '') for entry in entries
+                         if re.fullmatch(r'[A-Za-z0-9_-]{11}', entry.get('id', ''))), None)
+        if not video_id:
+            return None
+
+        response = ydl.urlopen(f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg")
+        try:
+            raw = response.read(_THUMBNAIL_MAX_BYTES + 1)
+        finally:
+            response.close()
+    if not raw or len(raw) > _THUMBNAIL_MAX_BYTES:
+        return None
+
+    # Normalize formats and dimensions so every frontend consumer can use its
+    # existing image/jpeg data URL path.
+    with Image.open(io.BytesIO(raw)) as image:
+        if image.width <= 0 or image.height <= 0 or image.width * image.height > 16_000_000:
+            return None
+        image.thumbnail((512, 512), Image.Resampling.LANCZOS)
+        if image.mode not in ("RGB", "L"):
+            image = image.convert("RGB")
+        output = io.BytesIO()
+        image.save(output, format="JPEG", quality=88, optimize=True)
+    return base64.b64encode(output.getvalue()).decode("ascii")
+
+def _thumbnail_worker(key, track_title, artist):
+    """Resolve one thumbnail without blocking the media loop."""
+    global _thumbnail_workers_active
+    try:
+        b64 = _download_youtube_thumbnail(track_title, artist)
+        if b64:
+            with _thumbnail_lock:
+                _thumbnail_cache[key] = b64
+                _thumbnail_cache.move_to_end(key)
+                while len(_thumbnail_cache) > _THUMBNAIL_CACHE_LIMIT:
+                    _thumbnail_cache.pop(next(iter(_thumbnail_cache)))
+        else:
+            with _thumbnail_lock:
+                _thumbnail_retry_after[key] = time.time() + _THUMBNAIL_RETRY_SECONDS
+    except Exception:
+        with _thumbnail_lock:
+            _thumbnail_retry_after[key] = time.time() + _THUMBNAIL_RETRY_SECONDS
+    finally:
+        with _thumbnail_lock:
+            _thumbnail_resolving.discard(key)
+            _thumbnail_workers_active -= 1
+
+def get_thumbnail(track_title, artist):
+    """Return cached artwork immediately and queue a best-effort refresh."""
+    global _thumbnail_workers_active
+    if not track_title:
+        return None
+    key = (track_title.strip(), (artist or "").strip().casefold())
+    now = time.time()
+    with _thumbnail_lock:
+        cached = _thumbnail_cache.get(key)
+        if cached:
+            return cached
+        if (key not in _thumbnail_resolving
+                and _thumbnail_workers_active < _THUMBNAIL_WORKER_LIMIT
+                and now >= _thumbnail_retry_after.get(key, 0)):
+            _thumbnail_resolving.add(key)
+            _thumbnail_workers_active += 1
+            worker = threading.Thread(
+                target=_thumbnail_worker,
+                args=(key, track_title.strip(), (artist or "").strip()),
+                daemon=True,
+            )
+            try:
+                worker.start()
+            except RuntimeError:
+                _thumbnail_resolving.discard(key)
+                _thumbnail_workers_active -= 1
+                _thumbnail_retry_after[key] = now + _THUMBNAIL_RETRY_SECONDS
+    return None
 
 def find_uwp_icon(aumid):
     """Resolve UWP / MSIX packaged apps (e.g. Arc: TheBrowserCompany.Arc_ttt1ap7aakyb4!Arc) to their PNG logo."""
@@ -494,7 +578,9 @@ async def get_media_payload():
             "position_secs": cur_s,
             "duration_secs": end_s,
             "playback_rate": rate,
-            "thumbnail_base64": await get_thumbnail_async(prop, title),
+            # Resolve artwork on an isolated worker: browser thumbnail streams
+            # can stall, but must never delay playback state or IPC responses.
+            "thumbnail_base64": get_thumbnail(title, artist),
             "app_icon_base64": get_app_icon(cur.source_app_user_model_id)
         }
     except Exception:
