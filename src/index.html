@@ -742,61 +742,168 @@
       height: 12px;
     }
 
-    /* --- HARDWARE HUD --- */
-    .hud-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 5px;
+    /* --- HARDWARE HUD / CONTROL CENTER (Apple / Island Style) --- */
+    .hud-panel {
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      height: 100%;
+      width: 100%;
+      box-sizing: border-box;
+      padding: 4px 6px 4px 6px;
+      gap: 7px;
+    }
+    .hud-panel.active {
+      display: flex;
+    }
+    .hud-slider-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      height: 22px;
+    }
+    .hud-slider-icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      color: #ffffff;
       flex-shrink: 0;
     }
-    .hud-card {
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-radius: 9px;
-      padding: 5px 9px;
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
+    .hud-slider-icon svg {
+      width: 16px;
+      height: 16px;
     }
-    .hud-header {
+    .hud-slider-track-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      position: relative;
+    }
+    .hud-slider-input {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 2px;
+      outline: none;
+      background: linear-gradient(to right, #ffffff var(--val, 100%), rgba(255, 255, 255, 0.22) var(--val, 100%));
+      cursor: pointer;
+      margin: 0;
+      transition: background 0.04s ease;
+    }
+    .hud-slider-input::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+    .hud-slider-input::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+    .hud-slider-val {
+      font-size: 11px;
+      font-weight: 600;
+      color: #ffffff;
+      min-width: 30px;
+      text-align: right;
+      flex-shrink: 0;
+      letter-spacing: -0.01em;
+    }
+
+    .hud-toggles-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      margin-top: 2px;
+    }
+    .hud-btn {
+      flex: 1;
+      height: 27px;
+      background: #252528;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      color: #d8d8d8;
+      font-size: 11px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      user-select: none;
+    }
+    .hud-btn:hover {
+      background: #343438;
+      color: #ffffff;
+    }
+    .hud-btn.active {
+      background: #ffffff;
+      color: #000000;
+      font-weight: 600;
+      border-color: #ffffff;
+    }
+
+    .hud-bottom-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      font-size: 9px;
-      font-weight: 700;
-      letter-spacing: 0.05em;
-      color: var(--ink-3);
+      width: 100%;
+      margin-top: 1px;
     }
-    .hud-label {
+    .hud-battery-status {
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap: 7px;
     }
-    .hud-label i {
-      display: flex;
-      opacity: 0.65;
+    .hud-bat-icon {
+      width: 22px;
+      height: 11px;
+      display: block;
     }
-    .hud-label svg {
-      width: 10px;
-      height: 10px;
-    }
-    .hud-val {
+    .hud-battery-label {
+      font-size: 11px;
+      font-weight: 500;
       color: #ffffff;
-      font-size: 11.5px;
-      font-weight: 700;
       letter-spacing: -0.01em;
     }
-    .hud-bar {
-      height: 2.5px;
-      background: rgba(255, 255, 255, 0.1);
-      border-radius: 2px;
-      overflow: hidden;
+
+    .hud-power-group {
+      display: flex;
+      background: #1c1c1f;
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
     }
-    .hud-fill {
-      height: 100%;
-      border-radius: 2px;
-      background: var(--accent);
-      transition: width 0.4s ease;
+    .hud-pwr-btn {
+      padding: 3px 10px;
+      background: transparent;
+      border: none;
+      border-radius: 6px;
+      color: #a0a0a0;
+      font-size: 10.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      user-select: none;
+    }
+    .hud-pwr-btn:hover {
+      color: #ffffff;
+    }
+    .hud-pwr-btn.active {
+      background: #ffffff;
+      color: #000000;
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
     }
 
     .panel-footer {
@@ -1663,44 +1770,61 @@
         <div id="shelfItems" class="shelf-items"></div>
       </div>
 
-      <!-- 4. SYSTEM -->
-      <div id="viewHUD" class="view-panel">
-        <div class="hud-grid">
-          <div class="hud-card">
-            <div class="hud-header"><span class="hud-label"><i id="icoCpu"></i>CPU</span><span id="hudCpuVal" class="hud-val">0%</span></div>
-            <div class="hud-bar"><div id="hudCpuFill" class="hud-fill" style="width:0%"></div></div>
+      <!-- 4. SYSTEM (Control Center) -->
+      <div id="viewHUD" class="view-panel hud-panel">
+        <!-- Row 1: Brightness Slider -->
+        <div class="hud-slider-row" id="hudBrightRow">
+          <div class="hud-slider-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
           </div>
-          <div class="hud-card">
-            <div class="hud-header"><span class="hud-label"><i id="icoRam"></i>MEMORY</span><span id="hudRamVal" class="hud-val">0%</span></div>
-            <div class="hud-bar"><div id="hudRamFill" class="hud-fill" style="width:0%"></div></div>
+          <div class="hud-slider-track-wrap">
+            <input type="range" id="hudBrightRange" class="hud-slider-input" min="0" max="100" value="100" oninput="onHudBrightnessInput(this.value)" onchange="onHudBrightnessChange(this.value)">
           </div>
-          <div class="hud-card">
-            <div class="hud-header"><span class="hud-label"><i id="icoDown"></i>DOWN</span><span id="hudNetDown" class="hud-val">0 KB/s</span></div>
-            <div class="hud-bar"><div id="hudDownFill" class="hud-fill" style="width:0%"></div></div>
-          </div>
-          <div class="hud-card">
-            <div class="hud-header"><span class="hud-label"><i id="icoUp"></i>UP</span><span id="hudNetUp" class="hud-val">0 KB/s</span></div>
-            <div class="hud-bar"><div id="hudUpFill" class="hud-fill" style="width:0%"></div></div>
-          </div>
+          <span id="hudBrightPct" class="hud-slider-val">100%</span>
         </div>
 
-        <div class="hud-quick-controls">
-          <div class="brightness-wrap" id="brightnessWrap" title="Scroll or click to change monitor brightness (dxva2 DDC/CI)">
-            <span id="brightIcon" class="bright-icon"></span>
-            <div class="bright-bar" id="brightBar" onclick="setBrightnessFromClick(event)">
-              <div class="bright-fill" id="brightFill" style="width: 29%"></div>
-            </div>
-            <span id="brightVal" class="bright-val">29%</span>
+        <!-- Row 2: Volume Slider -->
+        <div class="hud-slider-row" id="hudVolRow">
+          <div class="hud-slider-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            </svg>
           </div>
-          <button id="nightLightBtn" class="hud-action-btn" onclick="toggleNightLight()" title="Windows Night Light (Blue Light Reduction)">
-            <span id="nightLightIcon"></span>
-            <span id="nightLightText">Night Light</span>
-          </button>
+          <div class="hud-slider-track-wrap">
+            <input type="range" id="hudVolRange" class="hud-slider-input" min="0" max="100" value="98" oninput="onHudVolumeInput(this.value)" onchange="onHudVolumeChange(this.value)">
+          </div>
+          <span id="hudVolPct" class="hud-slider-val">98%</span>
         </div>
 
-        <div class="panel-footer">
-          <span>Windows hardware</span>
-          <span id="hudFreeMem">-- GB free</span>
+        <!-- Row 3: Quick Action Toggles -->
+        <div class="hud-toggles-row">
+          <button id="hudBtnWifi" class="hud-btn" onclick="toggleHudWifi()">Wi-Fi</button>
+          <button id="hudBtnBt" class="hud-btn" onclick="toggleHudBt()">Bluetooth</button>
+          <button id="hudBtnNight" class="hud-btn" onclick="toggleHudNight()">Night light</button>
+          <button id="hudBtnFocus" class="hud-btn" onclick="toggleHudFocus()">Focus</button>
+          <button id="hudBtnMute" class="hud-btn" onclick="toggleHudMute()">Mute</button>
+        </div>
+
+        <!-- Row 4: Power and Battery Status -->
+        <div class="hud-bottom-row">
+          <div class="hud-battery-status" id="hudBatteryStatus">
+            <svg class="hud-bat-icon" viewBox="0 0 24 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="0.75" y="0.75" width="20.5" height="10.5" rx="3.25" stroke="#4cd964" stroke-width="1.5"/>
+              <rect id="hudBatLevelRect" x="2.5" y="2.5" width="17" height="7" rx="1.5" fill="#4cd964"/>
+              <path d="M22.5 4v4" stroke="#4cd964" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+            <span id="hudBatteryLabel" class="hud-battery-label">100% Plugged in</span>
+          </div>
+
+          <div class="hud-power-group">
+            <button class="hud-pwr-btn" id="pwrBtnBattery" onclick="setHudPowerMode('Battery')">Battery</button>
+            <button class="hud-pwr-btn" id="pwrBtnBalanced" onclick="setHudPowerMode('Balanced')">Balanced</button>
+            <button class="hud-pwr-btn" id="pwrBtnPerf" onclick="setHudPowerMode('Performance')">Performance</button>
+          </div>
         </div>
       </div>
 
@@ -1863,12 +1987,18 @@
     document.getElementById('volIcon').innerHTML = getVolumeIcon(volumePct);
     document.getElementById('micIcon').innerHTML = svg('mic', 13);
     document.getElementById('searchIcon').innerHTML = svg('search', 14);
-    document.getElementById('icoCpu').innerHTML = svg('cpu', 11);
-    document.getElementById('icoRam').innerHTML = svg('memory', 11);
-    document.getElementById('icoDown').innerHTML = svg('download', 11);
-    document.getElementById('icoUp').innerHTML = svg('upload', 11);
-    document.getElementById('brightIcon').innerHTML = svg('sun', 14);
-    document.getElementById('nightLightIcon').innerHTML = svg('moon', 12);
+    const icoCpu = document.getElementById('icoCpu');
+    if (icoCpu) icoCpu.innerHTML = svg('cpu', 11);
+    const icoRam = document.getElementById('icoRam');
+    if (icoRam) icoRam.innerHTML = svg('memory', 11);
+    const icoDown = document.getElementById('icoDown');
+    if (icoDown) icoDown.innerHTML = svg('download', 11);
+    const icoUp = document.getElementById('icoUp');
+    if (icoUp) icoUp.innerHTML = svg('upload', 11);
+    const brightIcon = document.getElementById('brightIcon');
+    if (brightIcon) brightIcon.innerHTML = svg('sun', 14);
+    const nightLightIcon = document.getElementById('nightLightIcon');
+    if (nightLightIcon) nightLightIcon.innerHTML = svg('moon', 12);
     const lyricsBtnEl = document.getElementById('lyricsBtn');
     if (lyricsBtnEl) lyricsBtnEl.innerHTML = svg('lyrics', 15);
     const playBtnEl = document.getElementById('playBtn');
@@ -2662,74 +2792,158 @@
       });
     }
 
-    /* ---------- 3. HARDWARE DISPLAY BRIGHTNESS & NIGHT LIGHT ---------- */
-    let screenBrightness = 29;
+    /* ---------- 3. HARDWARE DISPLAY BRIGHTNESS & CONTROL CENTER ---------- */
+    let hudBrightness = 100;
+    let hudVolume = 98;
+    let isDraggingBright = false;
+    let isDraggingVol = false;
     let isNightLightOn = false;
+    let isMasterMuted = false;
+    let isFocusOn = false;
+    let isWifiConnected = false;
+    let isBtConnected = false;
 
-    function updateBrightnessUI() {
-      const fill = document.getElementById('brightFill');
-      const val = document.getElementById('brightVal');
-      if (fill) fill.style.width = `${screenBrightness}%`;
-      if (val) val.innerText = `${screenBrightness}%`;
+    function updateHudBrightnessUI(val) {
+      hudBrightness = Math.max(0, Math.min(100, Math.round(val)));
+      const input = document.getElementById('hudBrightRange');
+      const pct = document.getElementById('hudBrightPct');
+      if (input && !isDraggingBright) input.value = hudBrightness;
+      if (input) input.style.setProperty('--val', `${hudBrightness}%`);
+      if (pct) pct.innerText = `${hudBrightness}%`;
     }
 
-    function updateNightLightUI() {
-      const btn = document.getElementById('nightLightBtn');
-      const text = document.getElementById('nightLightText');
-      if (btn) btn.classList.toggle('active', isNightLightOn);
-      if (text) text.innerText = isNightLightOn ? 'Night Light ON' : 'Night Light';
+    function onHudBrightnessInput(val) {
+      isDraggingBright = true;
+      hudBrightness = parseInt(val, 10);
+      const input = document.getElementById('hudBrightRange');
+      const pct = document.getElementById('hudBrightPct');
+      if (input) input.style.setProperty('--val', `${hudBrightness}%`);
+      if (pct) pct.innerText = `${hudBrightness}%`;
+    }
+
+    function onHudBrightnessChange(val) {
+      isDraggingBright = false;
+      hudBrightness = parseInt(val, 10);
+      updateHudBrightnessUI(hudBrightness);
+      invoke('set_screen_brightness', { percent: hudBrightness }).catch(() => {});
+    }
+
+    function updateHudVolumeUI(val) {
+      hudVolume = Math.max(0, Math.min(100, Math.round(val)));
+      const input = document.getElementById('hudVolRange');
+      const pct = document.getElementById('hudVolPct');
+      if (input && !isDraggingVol) input.value = hudVolume;
+      if (input) input.style.setProperty('--val', `${hudVolume}%`);
+      if (pct) pct.innerText = `${hudVolume}%`;
+    }
+
+    function onHudVolumeInput(val) {
+      isDraggingVol = true;
+      hudVolume = parseInt(val, 10);
+      const input = document.getElementById('hudVolRange');
+      const pct = document.getElementById('hudVolPct');
+      if (input) input.style.setProperty('--val', `${hudVolume}%`);
+      if (pct) pct.innerText = `${hudVolume}%`;
+    }
+
+    function onHudVolumeChange(val) {
+      isDraggingVol = false;
+      hudVolume = parseInt(val, 10);
+      updateHudVolumeUI(hudVolume);
+      invoke('set_volume', { percent: hudVolume }).catch(() => {});
+    }
+
+    // Quick Action Toggles
+    async function toggleHudWifi() {
+      try {
+        await invoke('open_network_settings');
+        setTimeout(refreshHUD, 800);
+      } catch (e) {}
+    }
+
+    async function toggleHudBt() {
+      try {
+        await invoke('open_bluetooth_settings');
+        setTimeout(refreshHUD, 800);
+      } catch (e) {}
+    }
+
+    async function toggleHudNight() {
+      try {
+        const next = await invoke('toggle_night_light');
+        isNightLightOn = !!next;
+        const btn = document.getElementById('hudBtnNight');
+        if (btn) btn.classList.toggle('active', isNightLightOn);
+      } catch (e) {}
+    }
+
+    async function toggleHudFocus() {
+      try {
+        const next = await invoke('toggle_focus_assist');
+        isFocusOn = !!next;
+        const btn = document.getElementById('hudBtnFocus');
+        if (btn) btn.classList.toggle('active', isFocusOn);
+      } catch (e) {}
+    }
+
+    async function toggleHudMute() {
+      try {
+        const next = await invoke('toggle_master_mute');
+        isMasterMuted = !!next;
+        const btn = document.getElementById('hudBtnMute');
+        if (btn) btn.classList.toggle('active', isMasterMuted);
+        if (isMasterMuted) {
+          updateHudVolumeUI(0);
+        } else {
+          const v = await invoke('get_volume');
+          updateHudVolumeUI(v);
+        }
+      } catch (e) {}
+    }
+
+    // Power Modes
+    async function setHudPowerMode(mode) {
+      try {
+        const active = await invoke('set_power_mode', { mode: mode });
+        updatePowerModeUI(active);
+      } catch (e) {}
+    }
+
+    function updatePowerModeUI(mode) {
+      const pwr = (mode || '').toLowerCase();
+      const bBattery = document.getElementById('pwrBtnBattery');
+      const bBalanced = document.getElementById('pwrBtnBalanced');
+      const bPerf = document.getElementById('pwrBtnPerf');
+      if (bBattery) bBattery.classList.toggle('active', pwr.includes('battery') || pwr.includes('saver'));
+      if (bBalanced) bBalanced.classList.toggle('active', pwr.includes('balanced'));
+      if (bPerf) bPerf.classList.toggle('active', pwr.includes('perf') || pwr.includes('custom') || pwr.includes('high'));
     }
 
     async function refreshHardwareHUD() {
-      try {
-        const b = await invoke('get_screen_brightness');
-        if (typeof b === 'number') {
-          screenBrightness = b;
-          updateBrightnessUI();
-        }
-      } catch (e) {}
-      try {
-        const nl = await invoke('get_night_light');
-        isNightLightOn = !!nl;
-        updateNightLightUI();
-      } catch (e) {}
+      refreshHUD();
     }
 
-    function setBrightnessFromClick(e) {
-      const bar = document.getElementById('brightBar');
-      if (!bar) return;
-      const rect = bar.getBoundingClientRect();
-      const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      screenBrightness = Math.round(frac * 100);
-      updateBrightnessUI();
-      invoke('set_screen_brightness', { percent: screenBrightness }).catch(() => {});
-    }
-
-    const brightWrapEl = document.getElementById('brightnessWrap');
-    if (brightWrapEl) {
-      brightWrapEl.addEventListener('wheel', (e) => {
+    // Wheel scrolling on brightness and volume rows
+    const brightRowEl = document.getElementById('hudBrightRow');
+    if (brightRowEl) {
+      brightRowEl.addEventListener('wheel', (e) => {
         e.preventDefault();
         const delta = e.deltaY < 0 ? 5 : -5;
-        screenBrightness = Math.max(0, Math.min(100, screenBrightness + delta));
-        updateBrightnessUI();
-        invoke('set_screen_brightness', { percent: screenBrightness }).catch(() => {});
+        const next = Math.max(0, Math.min(100, hudBrightness + delta));
+        updateHudBrightnessUI(next);
+        invoke('set_screen_brightness', { percent: next }).catch(() => {});
       }, { passive: false });
     }
 
-    async function toggleNightLight() {
-      try {
-        const newState = await invoke('toggle_night_light');
-        isNightLightOn = !!newState;
-        updateNightLightUI();
-        handleIncomingNotification({
-          id: 'nl-' + Date.now(),
-          title: isNightLightOn ? '🌙 Night Light ON' : '☀️ Night Light OFF',
-          body: isNightLightOn ? 'Warm display colors active for eye comfort' : 'Display set to normal daylight color temperature',
-          app_name: 'Display',
-          icon: isNightLightOn ? 'moon' : 'sun',
-          timestamp_ms: Date.now()
-        });
-      } catch (e) {}
+    const volRowEl = document.getElementById('hudVolRow');
+    if (volRowEl) {
+      volRowEl.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 5 : -5;
+        const next = Math.max(0, Math.min(100, hudVolume + delta));
+        updateHudVolumeUI(next);
+        invoke('set_volume', { percent: next }).catch(() => {});
+      }, { passive: false });
     }
 
     /* ---------- VOLUME ---------- */
@@ -2924,21 +3138,76 @@
     }
 
     async function refreshHUD() {
+      // 1. Brightness
+      if (!isDraggingBright) {
+        try {
+          const b = await invoke('get_screen_brightness');
+          if (typeof b === 'number') updateHudBrightnessUI(b);
+        } catch (e) {}
+      }
+
+      // 2. Master Volume
+      if (!isDraggingVol) {
+        try {
+          const v = await invoke('get_volume');
+          if (typeof v === 'number') updateHudVolumeUI(v);
+        } catch (e) {}
+      }
+
+      // 3. Toggles State
       try {
-        const stats = await invoke('get_system_stats');
-        document.getElementById('hudCpuVal').innerText = `${stats.cpu_usage}%`;
-        document.getElementById('hudCpuFill').style.width = `${Math.min(100, stats.cpu_usage)}%`;
-
-        document.getElementById('hudRamVal').innerText = `${stats.ram_usage}%`;
-        document.getElementById('hudRamFill').style.width = `${Math.min(100, stats.ram_usage)}%`;
-
-        document.getElementById('hudNetDown').innerText = `${stats.net_down_kb} KB/s`;
-        document.getElementById('hudDownFill').style.width = `${netBarPct(stats.net_down_kb)}%`;
-        document.getElementById('hudNetUp').innerText = `${stats.net_up_kb} KB/s`;
-        document.getElementById('hudUpFill').style.width = `${netBarPct(stats.net_up_kb)}%`;
-        document.getElementById('hudFreeMem').innerText = `${stats.ram_free_gb} GB free`;
+        const wifi = await invoke('get_wifi_state');
+        isWifiConnected = !!wifi;
+        const btnWifi = document.getElementById('hudBtnWifi');
+        if (btnWifi) btnWifi.classList.toggle('active', isWifiConnected);
       } catch (e) {}
-      refreshHardwareHUD();
+
+      try {
+        const bt = await invoke('get_bluetooth_state');
+        isBtConnected = !!bt;
+        const btnBt = document.getElementById('hudBtnBt');
+        if (btnBt) btnBt.classList.toggle('active', isBtConnected);
+      } catch (e) {}
+
+      try {
+        const nl = await invoke('get_night_light');
+        isNightLightOn = !!nl;
+        const btnNl = document.getElementById('hudBtnNight');
+        if (btnNl) btnNl.classList.toggle('active', isNightLightOn);
+      } catch (e) {}
+
+      try {
+        const focus = await invoke('get_focus_assist');
+        isFocusOn = !!focus;
+        const btnFocus = document.getElementById('hudBtnFocus');
+        if (btnFocus) btnFocus.classList.toggle('active', isFocusOn);
+      } catch (e) {}
+
+      try {
+        const muted = await invoke('get_master_mute');
+        isMasterMuted = !!muted;
+        const btnMute = document.getElementById('hudBtnMute');
+        if (btnMute) btnMute.classList.toggle('active', isMasterMuted);
+      } catch (e) {}
+
+      // 4. Battery and Power Mode
+      try {
+        const bat = await invoke('get_battery_info');
+        if (bat) {
+          const lbl = document.getElementById('hudBatteryLabel');
+          if (lbl) lbl.innerText = bat.status_text || '100% Plugged in';
+          const fillRect = document.getElementById('hudBatLevelRect');
+          if (fillRect) {
+            const w = Math.max(3, Math.min(17, Math.round((bat.percent / 100) * 17)));
+            fillRect.setAttribute('width', w);
+          }
+        }
+      } catch (e) {}
+
+      try {
+        const pwr = await invoke('get_power_mode');
+        updatePowerModeUI(pwr);
+      } catch (e) {}
     }
 
     /* ---------- LAUNCH & SEARCH ---------- */

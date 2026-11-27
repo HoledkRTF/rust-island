@@ -639,6 +639,230 @@ fn toggle_night_light() -> bool {
     }
 }
 
+// 1e. Master Audio Mute & Focus Assist & Quick Settings Controls
+#[tauri::command]
+fn get_master_mute() -> bool {
+    with_endpoint_volume(|volume| unsafe {
+        volume.GetMute().map(|m| m.as_bool()).unwrap_or(false)
+    })
+    .unwrap_or(false)
+}
+
+#[tauri::command]
+fn toggle_master_mute() -> bool {
+    with_endpoint_volume(|volume| unsafe {
+        let current = volume.GetMute().map(|m| m.as_bool()).unwrap_or(false);
+        let new_state = !current;
+        let _ = volume.SetMute(new_state, std::ptr::null());
+        new_state
+    })
+    .unwrap_or(false)
+}
+
+#[tauri::command]
+fn get_focus_assist() -> bool {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY_CURRENT_USER, KEY_READ, REG_DWORD,
+    };
+    unsafe {
+        let subkey = w!(r"Software\Microsoft\Windows\CurrentVersion\Notifications\QuietHours");
+        let mut hkey = windows::Win32::System::Registry::HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, subkey, Some(0), KEY_READ, &mut hkey).is_ok() {
+            let val_name = w!("QuietHoursServiceState");
+            let mut data_type = REG_DWORD;
+            let mut val: u32 = 0;
+            let mut val_len = std::mem::size_of::<u32>() as u32;
+            let res = RegQueryValueExW(
+                hkey,
+                val_name,
+                None,
+                Some(&mut data_type),
+                Some(&mut val as *mut u32 as *mut u8),
+                Some(&mut val_len),
+            );
+            let _ = RegCloseKey(hkey);
+            if res.is_ok() {
+                return val != 0;
+            }
+        }
+        false
+    }
+}
+
+#[tauri::command]
+fn toggle_focus_assist() -> bool {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY_CURRENT_USER, KEY_READ,
+        KEY_WRITE, REG_DWORD,
+    };
+    unsafe {
+        let subkey = w!(r"Software\Microsoft\Windows\CurrentVersion\Notifications\QuietHours");
+        let mut hkey = windows::Win32::System::Registry::HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            subkey,
+            Some(0),
+            KEY_READ | KEY_WRITE,
+            &mut hkey,
+        )
+        .is_ok()
+        {
+            let val_name = w!("QuietHoursServiceState");
+            let mut data_type = REG_DWORD;
+            let mut val: u32 = 0;
+            let mut val_len = std::mem::size_of::<u32>() as u32;
+            let _ = RegQueryValueExW(
+                hkey,
+                val_name,
+                None,
+                Some(&mut data_type),
+                Some(&mut val as *mut u32 as *mut u8),
+                Some(&mut val_len),
+            );
+            let new_val: u32 = if val == 0 { 1 } else { 0 };
+            let val_bytes = new_val.to_le_bytes();
+            let _ = RegSetValueExW(
+                hkey,
+                val_name,
+                Some(0),
+                REG_DWORD,
+                Some(&val_bytes),
+            );
+            let _ = RegCloseKey(hkey);
+            return new_val != 0;
+        }
+        false
+    }
+}
+
+#[derive(serde::Serialize)]
+struct BatteryInfo {
+    percent: u8,
+    ac_online: bool,
+    status_text: String,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+struct SYSTEM_POWER_STATUS {
+    ACLineStatus: u8,
+    BatteryFlag: u8,
+    BatteryLifePercent: u8,
+    SystemStatusFlag: u8,
+    BatteryLifeTime: u32,
+    BatteryFullLifeTime: u32,
+}
+
+unsafe extern "system" {
+    fn GetSystemPowerStatus(lpSystemPowerStatus: *mut SYSTEM_POWER_STATUS) -> i32;
+}
+
+#[tauri::command]
+fn get_battery_info() -> BatteryInfo {
+    unsafe {
+        let mut sps = std::mem::zeroed::<SYSTEM_POWER_STATUS>();
+        if GetSystemPowerStatus(&mut sps) != 0 {
+            let ac_online = sps.ACLineStatus == 1;
+            let percent = if sps.BatteryLifePercent > 100 { 100 } else { sps.BatteryLifePercent };
+            let status_text = if ac_online {
+                format!("{}% Plugged in", percent)
+            } else {
+                format!("{}% Battery", percent)
+            };
+            BatteryInfo {
+                percent,
+                ac_online,
+                status_text,
+            }
+        } else {
+            BatteryInfo {
+                percent: 100,
+                ac_online: true,
+                status_text: "100% Plugged in".to_string(),
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn get_power_mode() -> String {
+    if let Ok(output) = Command::new("powercfg")
+        .creation_flags(CREATE_NO_WINDOW)
+        .arg("/getactivescheme")
+        .output()
+    {
+        let text = String::from_utf8_lossy(&output.stdout).to_lowercase();
+        if text.contains("saver") || text.contains("battery") || text.contains("a1841308") {
+            return "Battery".to_string();
+        } else if text.contains("balanced") || text.contains("381b4222") {
+            return "Balanced".to_string();
+        } else {
+            return "Performance".to_string();
+        }
+    }
+    "Balanced".to_string()
+}
+
+#[tauri::command]
+fn set_power_mode(mode: String) -> String {
+    let guid = match mode.to_lowercase().as_str() {
+        "battery" | "saver" => "a1841308-3541-4fab-bc81-f71556f20b4a",
+        "balanced" => "381b4222-f694-41f0-9685-ff5bb260df2e",
+        _ => "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c",
+    };
+    let _ = Command::new("powercfg")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(&["/setactive", guid])
+        .output();
+    get_power_mode()
+}
+
+#[tauri::command]
+fn get_wifi_state() -> bool {
+    if let Ok(output) = Command::new("netsh")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(&["interface", "show", "interface"])
+        .output()
+    {
+        let text = String::from_utf8_lossy(&output.stdout);
+        for line in text.lines() {
+            if line.contains("Wi-Fi") {
+                return line.contains("Connected");
+            }
+        }
+    }
+    false
+}
+
+#[tauri::command]
+fn open_network_settings() {
+    let _ = Command::new("explorer")
+        .arg("ms-availablenetworks:")
+        .spawn();
+}
+
+#[tauri::command]
+fn get_bluetooth_state() -> bool {
+    if let Ok(output) = Command::new("sc")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(&["query", "bthserv"])
+        .output()
+    {
+        let text = String::from_utf8_lossy(&output.stdout);
+        return text.contains("RUNNING");
+    }
+    true
+}
+
+#[tauri::command]
+fn open_bluetooth_settings() {
+    let _ = Command::new("explorer")
+        .arg("ms-settings:bluetooth")
+        .spawn();
+}
+
 fn format_age(elapsed: Duration) -> String {
     let secs = elapsed.as_secs();
     if secs < 60 {
@@ -1404,7 +1628,18 @@ pub fn run() {
             get_screen_brightness,
             set_screen_brightness,
             get_night_light,
-            toggle_night_light
+            toggle_night_light,
+            get_master_mute,
+            toggle_master_mute,
+            get_focus_assist,
+            toggle_focus_assist,
+            get_battery_info,
+            get_power_mode,
+            set_power_mode,
+            get_wifi_state,
+            open_network_settings,
+            get_bluetooth_state,
+            open_bluetooth_settings
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
