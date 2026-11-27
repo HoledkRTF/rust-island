@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Scrubber Animation Tournament · Dynamic Island</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #070709;
+      --card-bg: #111114;
+      --card-border: rgba(255, 255, 255, 0.08);
+      --card-hover-border: rgba(255, 255, 255, 0.16);
+      --text-main: #f5f5f7;
+      --text-muted: #8e8e93;
+      --accent: #30d158;
+      --accent-glow: rgba(48, 209, 88, 0.35);
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 36px 20px 80px;
+      overflow-x: hidden;
+      background-image: 
+        radial-gradient(ellipse 60% 40% at 50% -10%, rgba(120, 119, 198, 0.12), transparent),
+        radial-gradient(ellipse 40% 30% at 20% 40%, rgba(48, 209, 88, 0.05), transparent),
+        radial-gradient(ellipse 40% 30% at 80% 60%, rgba(191, 90, 242, 0.05), transparent);
+    }
+
+    .container {
+      width: 100%;
+      max-width: 860px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+
+    .header-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      padding: 4px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      color: #98989d;
+    }
+
+    .header-badge .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+      animation: pulse 2s infinite ease-in-out;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 0.6; transform: scale(0.9); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+
+    .title {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -0.7px;
+      background: linear-gradient(180deg, #ffffff 30%, #a1a1a6 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .subtitle {
+      font-size: 14px;
+      color: var(--text-muted);
+      max-width: 540px;
+      line-height: 1.5;
+    }
+
+    /* Master Control Island */
+    .master-bar {
+      background: rgba(20, 20, 24, 0.85);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid var(--card-border);
+      border-radius: 20px;
+      padding: 16px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+      position: sticky;
+      top: 16px;
+      z-index: 100;
+    }
+
+    .playback-controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .btn-circle {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: #ffffff;
+      color: #000000;
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+      box-shadow: 0 4px 14px rgba(255, 255, 255, 0.2);
+    }
+
+    .btn-circle:hover {
+      transform: scale(1.06);
+      background: #f0f0f5;
+      box-shadow: 0 6px 20px rgba(255, 255, 255, 0.35);
+    }
+
+    .btn-circle:active {
+      transform: scale(0.95);
+    }
+
+    .btn-circle svg {
+      width: 18px;
+      height: 18px;
+      fill: currentColor;
+    }
+
+    .btn-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-main);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn-icon:hover {
+      background: rgba(255, 255, 255, 0.14);
+      transform: scale(1.05);
+    }
+
+    .btn-icon svg {
+      width: 14px;
+      height: 14px;
+      fill: currentColor;
+    }
+
+    .time-display {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 500;
+      color: #a1a1a6;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .time-current {
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .controls-right {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .speed-control {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .speed-pills {
+      display: flex;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      padding: 2px;
+    }
+
+    .speed-pill {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      padding: 4px 8px;
+      border-radius: 10px;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .speed-pill.active {
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .accent-selector {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .color-swatch {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .color-swatch:hover {
+      transform: scale(1.25);
+    }
+
+    .color-swatch.active {
+      border-color: #ffffff;
+      transform: scale(1.2);
+      box-shadow: 0 0 10px currentColor;
+    }
+
+    /* Candidate Cards */
+    .cards-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .candidate-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 20px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      position: relative;
+      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      overflow: hidden;
+    }
+
+    .candidate-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
+    }
+
+    .candidate-card:hover {
+      border-color: var(--card-hover-border);
+      transform: translateY(-2px);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .candidate-card.selected-winner {
+      border-color: var(--accent);
+      box-shadow: 0 0 35px var(--accent-glow), 0 12px 30px rgba(0, 0, 0, 0.5);
+    }
+
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+    }
+
+    .card-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .badge-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .cand-num {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #c7c7cc;
+    }
+
+    .cand-tag {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      background: rgba(255, 255, 255, 0.04);
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+
+    .cand-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      color: #ffffff;
+    }
+
+    .cand-desc {
+      font-size: 13px;
+      color: var(--text-muted);
+      line-height: 1.4;
+      max-width: 580px;
+    }
+
+    /* Vote Button */
+    .vote-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #f5f5f7;
+      padding: 9px 18px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      white-space: nowrap;
+    }
+
+    .vote-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.24);
+      transform: scale(1.02);
+    }
+
+    .vote-btn.selected {
+      background: var(--accent);
+      color: #000000;
+      border-color: var(--accent);
+      box-shadow: 0 4px 16px var(--accent-glow);
+    }
+
+    /* Scrubber Stage */
+    .scrubber-stage {
+      background: #09090b;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 14px;
+      padding: 16px 20px;
+      position: relative;
+      cursor: pointer;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      min-height: 84px;
+    }
+
+    .scrubber-stage:hover {
+      border-color: rgba(255, 255, 255, 0.12);
+    }
+
+    .scrubber-canvas {
+      width: 100%;
+      height: 52px;
+      display: block;
+    }
+
+    .loading-fallback {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      color: #636366;
+      font-size: 12px;
+      font-family: var(--font-mono);
+      background: #09090b;
+      transition: opacity 0.3s ease;
+      pointer-events: none;
+    }
+
+    .loading-fallback.hidden {
+      opacity: 0;
+      display: none;
+    }
+
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(255, 255, 255, 0.15);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Winner Banner Modal */
+    .winner-banner {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(100px);
+      background: rgba(18, 18, 22, 0.95);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--accent);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 25px var(--accent-glow);
+      padding: 12px 24px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #ffffff;
+      opacity: 0;
+      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+      z-index: 200;
+      pointer-events: none;
+    }
+
+    .winner-banner.visible {
+      transform: translateX(-50%) translateY(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .winner-banner .trophy {
+      font-size: 18px;
+    }
+
+    /* Instructions Footer */
+    .footer-help {
+      text-align: center;
+      font-size: 12px;
+      color: #636366;
+      line-height: 1.6;
+      margin-top: 10px;
+    }
+
+    .kbd {
+      font-family: var(--font-mono);
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 11px;
+      color: #aeaeb2;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <!-- Header -->
+    <header class="header">
+      <div class="header-badge">
+        <span class="dot"></span>
+        Dynamic Island Scrubber Shootout
+      </div>
+      <h1 class="title">Candidate Tournament Showcase</h1>
+      <p class="subtitle">
+        Comparing 3 aesthetic, fluid canvas audio scrubbers in real time. Click/drag anywhere to scrub, choose playback speeds, and vote on the winner.
+      </p>
+    </header>
+
+    <!-- Master Control Island -->
+    <div class="master-bar">
+      <div class="playback-controls">
+        <button class="btn-icon" id="btnRewind" title="Reset to Start (0s)">
+          <svg viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z"/></svg>
+        </button>
+        <button class="btn-circle" id="btnPlayPause" title="Play / Pause (Space)">
+          <svg id="playIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <svg id="pauseIcon" style="display:none" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+        </button>
+        <div class="time-display">
+          <span class="time-current" id="timeCurrent">01:42</span>
+          <span>/</span>
+          <span class="time-total" id="timeTotal">03:30</span>
+        </div>
+      </div>
+
+      <div class="controls-right">
+        <!-- Speed -->
+        <div class="speed-control">
+          <span>Speed</span>
+          <div class="speed-pills">
+            <button class="speed-pill" data-speed="0.5">0.5x</button>
+            <button class="speed-pill active" data-speed="1.0">1.0x</button>
+            <button class="speed-pill" data-speed="1.5">1.5x</button>
+            <button class="speed-pill" data-speed="2.0">2.0x</button>
+          </div>
+        </div>
+
+        <!-- Accent Colors -->
+        <div class="accent-selector">
+          <div class="color-swatch active" style="background: #30d158; color: #30d158" data-color="#30d158" title="Neon Green"></div>
+          <div class="color-swatch" style="background: #ff375f; color: #ff375f" data-color="#ff375f" title="Electric Pink"></div>
+          <div class="color-swatch" style="background: #64d2ff; color: #64d2ff" data-color="#64d2ff" title="Ice Cyan"></div>
+          <div class="color-swatch" style="background: #bf5af2; color: #bf5af2" data-color="#bf5af2" title="Cosmic Purple"></div>
+          <div class="color-swatch" style="background: #ffd60a; color: #ffd60a" data-color="#ffd60a" title="Sunny Amber"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Candidate Cards Stack -->
+    <div class="cards-stack">
+
+      <!-- Candidate 1: Jelly Boba -->
+      <div class="candidate-card" id="cardJelly">
+        <div class="card-top">
+          <div class="card-meta">
+            <div class="badge-row">
+              <span class="cand-num">Candidate #1</span>
+              <span class="cand-tag">Boba Spring</span>
+              <span class="cand-tag">Bubble Puff</span>
+              <span class="cand-tag">Squash & Stretch</span>
+            </div>
+            <h2 class="cand-title">Boba Jelly Spring & Bubble Trail</h2>
+            <p class="cand-desc">
+              Elastic squiggly cord with physical spring tension and bounce. Cute squash-and-stretch boba playhead that wobbles organically when moving, with floating bubble motes puffing behind.
+            </p>
+          </div>
+          <button class="vote-btn" data-candidate="1" data-name="Boba Jelly Spring">
+            <span>Vote Winner</span> 🏆
+          </button>
+        </div>
+
+        <div class="scrubber-stage" id="stageJelly" data-candidate="jelly">
+          <canvas class="scrubber-canvas" id="canvasJelly"></canvas>
+          <div class="loading-fallback" id="loadJelly">
+            <span class="spinner"></span>
+            <span>Waiting for cand_jelly.js...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Candidate 2: Aurora Borealis -->
+      <div class="candidate-card" id="cardAurora">
+        <div class="card-top">
+          <div class="card-meta">
+            <div class="badge-row">
+              <span class="cand-num">Candidate #2</span>
+              <span class="cand-tag">Pastel Aurora</span>
+              <span class="cand-tag">Layered Sheen</span>
+              <span class="cand-tag">Liquid Dewdrop</span>
+            </div>
+            <h2 class="cand-title">Pastel Aurora Borealis Liquid Ribbon</h2>
+            <p class="cand-desc">
+              Silky multi-layered iridescent fluid ribbon flowing through pastel blush, lavender, and cyan. Glowing dewdrop playhead with soft aura bloom and gentle organic breathing pulses.
+            </p>
+          </div>
+          <button class="vote-btn" data-candidate="2" data-name="Pastel Aurora Ribbon">
+            <span>Vote Winner</span> 🏆
+          </button>
+        </div>
+
+        <div class="scrubber-stage" id="stageAurora" data-candidate="aurora">
+          <canvas class="scrubber-canvas" id="canvasAurora"></canvas>
+          <div class="loading-fallback" id="loadAurora">
+            <span class="spinner"></span>
+            <span>Waiting for cand_aurora.js...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Candidate 3: Celestial Stardust -->
+      <div class="candidate-card" id="cardStardust">
+        <div class="card-top">
+          <div class="card-meta">
+            <div class="badge-row">
+              <span class="cand-num">Candidate #3</span>
+              <span class="cand-tag">Celestial Comet</span>
+              <span class="cand-tag">3D Orbiting Moons</span>
+              <span class="cand-tag">Constellation Wave</span>
+            </div>
+            <h2 class="cand-title">Celestial Stardust & Orbiting Moons</h2>
+            <p class="cand-desc">
+              Ethereal floating sine wave with undulating harmonics and starry constellation nodes. Luminous stardust comet playhead accompanied by micro-moons orbiting in 3D elliptical perspective.
+            </p>
+          </div>
+          <button class="vote-btn" data-candidate="3" data-name="Celestial Stardust">
+            <span>Vote Winner</span> 🏆
+          </button>
+        </div>
+
+        <div class="scrubber-stage" id="stageStardust" data-candidate="stardust">
+          <canvas class="scrubber-canvas" id="canvasStardust"></canvas>
+          <div class="loading-fallback" id="loadStardust">
+            <span class="spinner"></span>
+            <span>Waiting for cand_stardust.js...</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Instructions Footer -->
+    <footer class="footer-help">
+      Use <span class="kbd">Space</span> to toggle playback · Click or drag on any scrubber canvas to seek · Press <span class="kbd">←</span> / <span class="kbd">→</span> to step 5s
+    </footer>
+  </div>
+
+  <!-- Floating Toast Banner -->
+  <div class="winner-banner" id="winnerBanner">
+    <span class="trophy">🏆</span>
+    <span id="winnerText">Selected Candidate #1 as Winner!</span>
+  </div>
+
+  <!-- Candidate Scripts -->
+  <script src="cand_jelly.js"></script>
+  <script src="cand_aurora.js"></script>
+  <script src="cand_stardust.js"></script>
+
+  <!-- Tournament Harness Script -->
+  <script>
+    (function() {
+      // Global State
+      const TOTAL_DURATION = 210; // 3m 30s
+      let state = {
+        progress: 0.485, // 0..1
+        playing: true,
+        speed: 1.0,
+        accent: '#30d158',
+        time: performance.now() / 1000,
+        hoverCandidate: null,
+        isDragging: false
+      };
+
+      let lastTimestamp = performance.now();
+
+      // DOM Elements
+      const btnPlayPause = document.getElementById('btnPlayPause');
+      const playIcon = document.getElementById('playIcon');
+      const pauseIcon = document.getElementById('pauseIcon');
+      const btnRewind = document.getElementById('btnRewind');
+      const timeCurrent = document.getElementById('timeCurrent');
+      const timeTotal = document.getElementById('timeTotal');
+      const speedPills = document.querySelectorAll('.speed-pill');
+      const swatches = document.querySelectorAll('.color-swatch');
+      const winnerBanner = document.getElementById('winnerBanner');
+      const winnerText = document.getElementById('winnerText');
+
+      // Format seconds as MM:SS
+      function formatTime(sec) {
+        sec = Math.max(0, Math.min(TOTAL_DURATION, sec));
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+      }
+
+      function updatePlayButtonUI() {
+        if (state.playing) {
+          playIcon.style.display = 'none';
+          pauseIcon.style.display = 'block';
+        } else {
+          playIcon.style.display = 'block';
+          pauseIcon.style.display = 'none';
+        }
+      }
+
+      function togglePlayPause() {
+        state.playing = !state.playing;
+        updatePlayButtonUI();
+      }
+
+      btnPlayPause.addEventListener('click', togglePlayPause);
+
+      btnRewind.addEventListener('click', () => {
+        state.progress = 0;
+      });
+
+      // Keyboard Controls
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          togglePlayPause();
+        } else if (e.code === 'ArrowLeft') {
+          e.preventDefault();
+          state.progress = Math.max(0, state.progress - (5 / TOTAL_DURATION));
+        } else if (e.code === 'ArrowRight') {
+          e.preventDefault();
+          state.progress = Math.min(1, state.progress + (5 / TOTAL_DURATION));
+        }
+      });
+
+      // Speed selection
+      speedPills.forEach(pill => {
+        pill.addEventListener('click', () => {
+          speedPills.forEach(p => p.classList.remove('active'));
+          pill.classList.add('active');
+          state.speed = parseFloat(pill.dataset.speed);
+        });
+      });
+
+      // Accent color selection
+      swatches.forEach(swatch => {
+        swatch.addEventListener('click', () => {
+          swatches.forEach(s => s.classList.remove('active'));
+          swatch.classList.add('active');
+          state.accent = swatch.dataset.color;
+          document.documentElement.style.setProperty('--accent', state.accent);
+          document.documentElement.style.setProperty('--accent-glow', state.accent + '55');
+        });
+      });
+
+      // Setup Candidates
+      const candidates = [
+        {
+          id: 'jelly',
+          card: document.getElementById('cardJelly'),
+          stage: document.getElementById('stageJelly'),
+          canvas: document.getElementById('canvasJelly'),
+          loader: document.getElementById('loadJelly'),
+          renderFn: 'renderJellyScrubber',
+          hover: false,
+          mouseX: 0,
+          mouseY: 0
+        },
+        {
+          id: 'aurora',
+          card: document.getElementById('cardAurora'),
+          stage: document.getElementById('stageAurora'),
+          canvas: document.getElementById('canvasAurora'),
+          loader: document.getElementById('loadAurora'),
+          renderFn: 'renderAuroraScrubber',
+          hover: false,
+          mouseX: 0,
+          mouseY: 0
+        },
+        {
+          id: 'stardust',
+          card: document.getElementById('cardStardust'),
+          stage: document.getElementById('stageStardust'),
+          canvas: document.getElementById('canvasStardust'),
+          loader: document.getElementById('loadStardust'),
+          renderFn: 'renderStardustScrubber',
+          hover: false,
+          mouseX: 0,
+          mouseY: 0
+        }
+      ];
+
+      // Vote buttons
+      const voteButtons = document.querySelectorAll('.vote-btn');
+      voteButtons.forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const candId = btn.dataset.candidate;
+          const name = btn.dataset.name;
+
+          voteButtons.forEach(b => {
+            b.classList.remove('selected');
+            b.innerHTML = '<span>Vote Winner</span> 🏆';
+          });
+          btn.classList.add('selected');
+          btn.innerHTML = '<span>Voted Winner ✓</span> 🏆';
+
+          document.querySelectorAll('.candidate-card').forEach(c => c.classList.remove('selected-winner'));
+          const targetCard = candId === '1' ? 'cardJelly' : (candId === '2' ? 'cardAurora' : 'cardStardust');
+          document.getElementById(targetCard).classList.add('selected-winner');
+
+          winnerText.textContent = `Voted Candidate #${candId} (${name}) as the Winner!`;
+          winnerBanner.classList.add('visible');
+          setTimeout(() => {
+            winnerBanner.classList.remove('visible');
+          }, 3500);
+        });
+      });
+
+      // Setup Stage Drag & Seek
+      candidates.forEach(cand => {
+        const stage = cand.stage;
+        const canvas = cand.canvas;
+
+        function updateProgressFromEvent(e) {
+          const rect = canvas.getBoundingClientRect();
+          const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+          state.progress = x / rect.width;
+          cand.mouseX = x;
+          cand.mouseY = e.clientY - rect.top;
+        }
+
+        stage.addEventListener('pointerenter', () => {
+          cand.hover = true;
+          state.hoverCandidate = cand.id;
+        });
+
+        stage.addEventListener('pointerleave', () => {
+          if (!state.isDragging) {
+            cand.hover = false;
+            state.hoverCandidate = null;
+          }
+        });
+
+        stage.addEventListener('pointermove', (e) => {
+          const rect = canvas.getBoundingClientRect();
+          cand.mouseX = e.clientX - rect.left;
+          cand.mouseY = e.clientY - rect.top;
+          if (state.isDragging) {
+            updateProgressFromEvent(e);
+          }
+        });
+
+        stage.addEventListener('pointerdown', (e) => {
+          state.isDragging = true;
+          stage.setPointerCapture(e.pointerId);
+          updateProgressFromEvent(e);
+        });
+
+        stage.addEventListener('pointerup', (e) => {
+          state.isDragging = false;
+          try { stage.releasePointerCapture(e.pointerId); } catch(err) {}
+        });
+
+        stage.addEventListener('pointercancel', (e) => {
+          state.isDragging = false;
+          try { stage.releasePointerCapture(e.pointerId); } catch(err) {}
+        });
+      });
+
+      // Canvas Resizing Helper
+      function resizeCanvas(canvas) {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        const displayWidth = Math.round(rect.width * dpr);
+        const displayHeight = Math.round(rect.height * dpr);
+
+        if (canvas.width !== displayWidth || canvas.height !== displayHeight) {
+          canvas.width = displayWidth;
+          canvas.height = displayHeight;
+        }
+        return { w: rect.width, h: rect.height, dpr };
+      }
+
+      // Fallback renderer if a script is still compiling/loading
+      function renderPlaceholderWave(ctx, w, h, candName, time, progress, accent) {
+        ctx.clearRect(0, 0, w, h);
+        const midY = h / 2;
+        const xHead = Math.max(0, Math.min(w, progress * w));
+
+        // Draw faint base track
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(xHead, midY);
+        ctx.lineTo(w, midY);
+        ctx.stroke();
+
+        // Draw preview wave
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        for (let x = 0; x <= xHead; x += 2) {
+          const env = Math.sin((x / Math.max(1, xHead)) * Math.PI);
+          const y = midY + Math.sin(x * 0.08 - time * 3) * 6 * env;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // Playhead thumb
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = accent;
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(xHead, midY, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+
+      // Main Animation Loop
+      function tick(now) {
+        const dt = (now - lastTimestamp) / 1000;
+        lastTimestamp = now;
+        state.time = now / 1000;
+
+        // Advance progress if playing
+        if (state.playing && !state.isDragging) {
+          state.progress += (dt * state.speed) / TOTAL_DURATION;
+          if (state.progress > 1) {
+            state.progress = 0; // loop
+          }
+        }
+
+        // Update time display
+        const curSec = state.progress * TOTAL_DURATION;
+        timeCurrent.textContent = formatTime(curSec);
+
+        // Render each candidate
+        candidates.forEach(cand => {
+          const { w, h, dpr } = resizeCanvas(cand.canvas);
+          const ctx = cand.canvas.getContext('2d');
+          ctx.save();
+          ctx.scale(dpr, dpr);
+
+          const candState = {
+            progress: state.progress,
+            playing: state.playing,
+            hover: cand.hover,
+            mouseX: cand.mouseX,
+            mouseY: cand.mouseY,
+            time: state.time,
+            accent: state.accent
+          };
+
+          const renderFn = window[cand.renderFn];
+          if (typeof renderFn === 'function') {
+            if (!cand.loader.classList.contains('hidden')) {
+              cand.loader.classList.add('hidden');
+            }
+            try {
+              renderFn(ctx, w, h, candState);
+            } catch (err) {
+              console.error(`Error in ${cand.renderFn}:`, err);
+              renderPlaceholderWave(ctx, w, h, cand.id, state.time, state.progress, state.accent);
+            }
+          } else {
+            renderPlaceholderWave(ctx, w, h, cand.id, state.time, state.progress, state.accent);
+          }
+
+          ctx.restore();
+        });
+
+        requestAnimationFrame(tick);
+      }
+
+      updatePlayButtonUI();
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

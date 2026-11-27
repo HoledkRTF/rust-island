@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cute Minimalist Scrubber Showcase · Dynamic Island</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #09090c;
+      --card-bg: rgba(18, 18, 24, 0.85);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --card-hover-border: rgba(255, 255, 255, 0.18);
+      --text-main: #f5f5f7;
+      --text-muted: #8e8e98;
+      --accent-default: #fbcfe8;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 20px 90px;
+      overflow-x: hidden;
+      background-image: 
+        radial-gradient(ellipse 65% 35% at 50% -5%, rgba(251, 207, 232, 0.10), transparent),
+        radial-gradient(ellipse 50% 30% at 15% 35%, rgba(196, 181, 253, 0.08), transparent),
+        radial-gradient(ellipse 50% 30% at 85% 65%, rgba(167, 243, 208, 0.06), transparent);
+    }
+
+    .container {
+      width: 100%;
+      max-width: 880px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .header-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      padding: 4px 14px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: #b0b0ba;
+    }
+
+    .header-badge .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #fbcfe8;
+      box-shadow: 0 0 10px #fbcfe8;
+      animation: pulse 2.4s infinite ease-in-out;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 0.6; transform: scale(0.9); }
+      50% { opacity: 1; transform: scale(1.2); }
+    }
+
+    .title {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -0.8px;
+      background: linear-gradient(180deg, #ffffff 40%, #c4b5fd 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .subtitle {
+      font-size: 14.5px;
+      color: var(--text-muted);
+      max-width: 600px;
+      line-height: 1.5;
+    }
+
+    /* Master Controls Bar */
+    .master-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(22, 22, 29, 0.75);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      padding: 12px 20px;
+      border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+    }
+
+    .controls-left {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .play-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.92);
+      border: none;
+      color: #0b0b0e;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      box-shadow: 0 2px 10px rgba(255, 255, 255, 0.2);
+    }
+
+    .play-btn:hover {
+      transform: scale(1.06);
+      background: #ffffff;
+      box-shadow: 0 4px 16px rgba(255, 255, 255, 0.35);
+    }
+
+    .play-btn svg {
+      width: 16px;
+      height: 16px;
+      fill: currentColor;
+    }
+
+    .time-display {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .time-current {
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .controls-right {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .speed-control {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .speed-pills {
+      display: flex;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 2px;
+    }
+
+    .speed-pill {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      padding: 3px 8px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .speed-pill.active {
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .accent-selector {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .color-swatch {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .color-swatch:hover {
+      transform: scale(1.25);
+    }
+
+    .color-swatch.active {
+      border-color: #ffffff;
+      transform: scale(1.22);
+      box-shadow: 0 0 10px currentColor;
+    }
+
+    /* Cards Stack */
+    .cards-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .candidate-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 20px;
+      padding: 22px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      position: relative;
+      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      overflow: hidden;
+      backdrop-filter: blur(14px);
+    }
+
+    .candidate-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.16), transparent);
+    }
+
+    .candidate-card:hover {
+      border-color: var(--card-hover-border);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+    }
+
+    .card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .candidate-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .candidate-badge-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .candidate-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: #fbcfe8;
+      background: rgba(251, 207, 232, 0.12);
+      border: 1px solid rgba(251, 207, 232, 0.25);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+
+    .candidate-creator {
+      font-size: 12px;
+      font-weight: 600;
+      color: #c4b5fd;
+    }
+
+    .candidate-style-tag {
+      font-size: 11px;
+      color: var(--text-muted);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+
+    .candidate-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      color: #ffffff;
+    }
+
+    .candidate-desc {
+      font-size: 13px;
+      color: var(--text-muted);
+      line-height: 1.5;
+      max-width: 620px;
+    }
+
+    .vote-btn {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      padding: 8px 14px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .vote-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      transform: translateY(-1px);
+    }
+
+    .vote-btn.selected {
+      background: #fbcfe8;
+      color: #121217;
+      border-color: #fbcfe8;
+      box-shadow: 0 0 18px rgba(251, 207, 232, 0.45);
+    }
+
+    /* Scrubber Stage */
+    .scrubber-stage {
+      position: relative;
+      height: 76px;
+      background: rgba(10, 10, 14, 0.7);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 14px;
+      overflow: hidden;
+      cursor: pointer;
+      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.4);
+    }
+
+    .scrubber-stage:hover {
+      border-color: rgba(255, 255, 255, 0.12);
+    }
+
+    .scrubber-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .canvas-loader {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 11px;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+
+    .canvas-loader.hidden {
+      opacity: 0;
+    }
+
+    /* Winner Banner */
+    .winner-banner {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(100px);
+      background: rgba(25, 25, 34, 0.95);
+      border: 1px solid rgba(251, 207, 232, 0.4);
+      backdrop-filter: blur(20px);
+      padding: 12px 24px;
+      border-radius: 999px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6), 0 0 24px rgba(251, 207, 232, 0.25);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #ffffff;
+      transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+      z-index: 100;
+      pointer-events: none;
+    }
+
+    .winner-banner.visible {
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+
+  <!-- Load Candidates -->
+  <script src="./cand_luna.js"></script>
+  <script src="./cand_miso.js"></script>
+  <script src="./cand_kai.js"></script>
+  <script src="./cand_aria.js"></script>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header class="header">
+      <div class="header-badge">
+        <span class="dot"></span>
+        Curator Showcase · Cute Minimalist
+      </div>
+      <h1 class="title">Pastel Gossamer Scrubbers</h1>
+      <p class="subtitle">
+        Four cute, minimalist audio animations inspired by silky pastel liquid ribbons, gossamer threads, and breathing dewdrop pearls.
+      </p>
+    </header>
+
+    <!-- Master Controls -->
+    <div class="master-controls">
+      <div class="controls-left">
+        <button id="playPauseBtn" class="play-btn" aria-label="Play / Pause">
+          <svg id="playIcon" viewBox="0 0 24 24">
+            <polygon points="6 4 20 12 6 20 6 4"/>
+          </svg>
+          <svg id="pauseIcon" viewBox="0 0 24 24" style="display: none;">
+            <rect x="6" y="4" width="4" height="16" rx="1"/>
+            <rect x="14" y="4" width="4" height="16" rx="1"/>
+          </svg>
+        </button>
+
+        <div class="time-display">
+          <span id="timeCurrent" class="time-current">01:28</span>
+          <span>/</span>
+          <span id="timeTotal">03:45</span>
+        </div>
+      </div>
+
+      <div class="controls-right">
+        <!-- Speed Control -->
+        <div class="speed-control">
+          <span>Speed</span>
+          <div class="speed-pills">
+            <button class="speed-pill" data-speed="0.5">0.5x</button>
+            <button class="speed-pill active" data-speed="1.0">1.0x</button>
+            <button class="speed-pill" data-speed="1.5">1.5x</button>
+          </div>
+        </div>
+
+        <!-- Pastel Accent Swatches -->
+        <div class="accent-selector">
+          <div class="color-swatch active" data-color="#fbcfe8" style="background: #fbcfe8;" title="Sakura Blush"></div>
+          <div class="color-swatch" data-color="#c4b5fd" style="background: #c4b5fd;" title="Hydrangea Lavender"></div>
+          <div class="color-swatch" data-color="#fed7aa" style="background: #fed7aa;" title="Peach Blossom"></div>
+          <div class="color-swatch" data-color="#a7f3d0" style="background: #a7f3d0;" title="Mint Opal"></div>
+          <div class="color-swatch" data-color="#a5f3fc" style="background: #a5f3fc;" title="Celestial Aqua"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Candidate Cards Stack -->
+    <div class="cards-stack">
+      <!-- 1. Luna -->
+      <div class="candidate-card" id="cardLuna">
+        <div class="card-top">
+          <div class="candidate-meta">
+            <div class="candidate-badge-row">
+              <span class="candidate-num">#1</span>
+              <span class="candidate-creator">Luna (@curator-luna)</span>
+              <span class="candidate-style-tag">Whisper Silk & Dewdrop</span>
+            </div>
+            <h2 class="candidate-title">Pastel Moon-Silk & Dewdrop Pearl</h2>
+            <p class="candidate-desc">
+              Whispering gossamer silk threads (1.85px / 1.1px) with liquid wake ripple physics and an ethereal translucent veil, crowned by an iridescent 3D pearl dewdrop playhead with dual weightless orbiting stardust motes.
+            </p>
+          </div>
+          <button class="vote-btn" data-candidate="1" data-name="Pastel Moon-Silk & Dewdrop Pearl">
+            <span>Vote Winner</span> 🏆
+          </button>
+        </div>
+
+        <div class="scrubber-stage" id="stageLuna">
+          <canvas class="scrubber-canvas" id="canvasLuna"></canvas>
+          <div class="canvas-loader" id="loaderLuna">Rendering Moon-Silk...</div>
+        </div>
+      </div>
+
+      <!-- 2. Miso -->
+      <div class="candidate-card" id="cardMiso">
+        <div class="card-top">
+          <div class="candidate-meta">
+            <div class="candidate-badge-row">
+              <span class="candidate-num">#2</span>
+              <span class="candidate-creator">Miso (@curator-miso)</span>
+              <span class="candidate-style-tag">Gossamer Silk & Pearl</span>
+            </div>
+            <h2 class="candidate-title">Sakura Gossamer Silk & Luminescent Pearl Dewdrop</h2>
+            <p class="candidate-desc">
+              Ultra-fine Japanese silk ribbon with dual-layer gossamer harmonics and dreamy pastel peach/sakura/lavender luminescence, anchored by a breathing opalescent dewdrop playhead and tilted 3D orbiting fairy motes.
+            </p>
+          </div>
+          <button class="vote-btn" data-candidate="2" data-name="Sakura Gossamer Silk & Pearl">
+            <span>Vote Winner</span> 🏆
+          </button>
+        </div>
+
+        <div class="scrubber-stage" id="stageMiso">
+          <canvas class="scrubber-canvas" id="canvasMiso"></canvas>
+          <div class="canvas-loader" id="loaderMiso">Rendering Gossamer Silk...</div>
+        </div>
+      </div>
+
+      <!-- 3. Kai -->
+      <div class="candidate-card" id="cardKai">
+        <div class="card-top">
+          <div class="candidate-meta">
+            <div class="candidate-badge-row">
+              <span class="candidate-num">#3</span>
+              <span class="candidate-creator">Kai (@curator-kai)</span>
+              <span class="candidate-style-tag">Hydrangea Mist & Opal</span>
+            </div>
+            <h2 class="candidate-title">Hydrangea Silk Wave & Floating Opal Dewdrop</h2>
+            <p class="candidate-desc">
+              Twin gossamer silk filaments floating in morning mist with an ethereal watercolor wash in Sakura Blush & Hydrangea Periwinkle, crowned by a serene weightless floating opal dewdrop that levitates on liquid surface tension with trailing micro-mist droplets.
+            </p>
+          </div>
+          <button class="vote-btn" data-candidate="3" data-name="Hydrangea Silk Wave & Opal">
+            <span>Vote Winner</span> 🏆
+          </button>
+        </div>
+
+        <div class="scrubber-stage" id="stageKai">
+          <canvas class="scrubber-canvas" id="canvasKai"></canvas>
+          <div class="canvas-loader" id="loaderKai">Rendering Hydrangea Silk...</div>
+        </div>
+      </div>
+
+      <!-- 4. Aria -->
+      <div class="candidate-card" id="cardAria">
+        <div class="card-top">
+          <div class="candidate-meta">
+            <div class="candidate-badge-row">
+              <span class="candidate-num">#4</span>
+              <span class="candidate-creator">Aria (@curator-aria)</span>
+              <span class="candidate-style-tag">Prismatic Opal & Moon-Pearl</span>
+            </div>
+            <h2 class="candidate-title">Prismatic Opal Gossamer & Floating Moon-Pearl</h2>
+            <p class="candidate-desc">
+              Delicate dual-harmonic silk ribbon with a translucent opalescent veil in soft peach, rose peony, and celestial aqua, paired with a buoyant Moon-Pearl playhead bobbing gently on water tension with whisper pearl motes.
+            </p>
+          </div>
+          <button class="vote-btn" data-candidate="4" data-name="Prismatic Opal Gossamer & Moon-Pearl">
+            <span>Vote Winner</span> 🏆
+          </button>
+        </div>
+
+        <div class="scrubber-stage" id="stageAria">
+          <canvas class="scrubber-canvas" id="canvasAria"></canvas>
+          <div class="canvas-loader" id="loaderAria">Rendering Moon-Pearl...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Winner Banner -->
+  <div class="winner-banner" id="winnerBanner">
+    <span>✨</span>
+    <span id="winnerText">Voted Candidate as Winner!</span>
+  </div>
+
+  <script>
+    (function() {
+      // Configuration & State
+      const TOTAL_DURATION = 225; // 3:45 in seconds
+      const state = {
+        playing: true,
+        progress: 0.39, // starting around 1:28
+        speed: 1.0,
+        accent: '#fbcfe8',
+        time: 0,
+        isDragging: false,
+        hoverCandidate: null
+      };
+
+      let lastTimestamp = performance.now();
+
+      // UI Elements
+      const playPauseBtn = document.getElementById('playPauseBtn');
+      const playIcon = document.getElementById('playIcon');
+      const pauseIcon = document.getElementById('pauseIcon');
+      const timeCurrent = document.getElementById('timeCurrent');
+      const timeTotal = document.getElementById('timeTotal');
+      const speedPills = document.querySelectorAll('.speed-pill');
+      const colorSwatches = document.querySelectorAll('.color-swatch');
+      const winnerBanner = document.getElementById('winnerBanner');
+      const winnerText = document.getElementById('winnerText');
+
+      // Candidate Descriptors
+      const candidates = [
+        {
+          id: 'luna',
+          renderFn: 'renderLunaScrubber',
+          stage: document.getElementById('stageLuna'),
+          canvas: document.getElementById('canvasLuna'),
+          loader: document.getElementById('loaderLuna'),
+          hover: false,
+          mouseX: 0,
+          mouseY: 0
+        },
+        {
+          id: 'miso',
+          renderFn: 'renderMisoScrubber',
+          stage: document.getElementById('stageMiso'),
+          canvas: document.getElementById('canvasMiso'),
+          loader: document.getElementById('loaderMiso'),
+          hover: false,
+          mouseX: 0,
+          mouseY: 0
+        },
+        {
+          id: 'kai',
+          renderFn: 'renderKaiScrubber',
+          stage: document.getElementById('stageKai'),
+          canvas: document.getElementById('canvasKai'),
+          loader: document.getElementById('loaderKai'),
+          hover: false,
+          mouseX: 0,
+          mouseY: 0
+        },
+        {
+          id: 'aria',
+          renderFn: 'renderAriaScrubber',
+          stage: document.getElementById('stageAria'),
+          canvas: document.getElementById('canvasAria'),
+          loader: document.getElementById('loaderAria'),
+          hover: false,
+          mouseX: 0,
+          mouseY: 0
+        }
+      ];
+
+      // Format seconds to mm:ss
+      function formatTime(sec) {
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      }
+
+      // Update Play/Pause UI
+      function updatePlayButtonUI() {
+        if (state.playing) {
+          playIcon.style.display = 'none';
+          pauseIcon.style.display = 'block';
+        } else {
+          playIcon.style.display = 'block';
+          pauseIcon.style.display = 'none';
+        }
+      }
+
+      playPauseBtn.addEventListener('click', () => {
+        state.playing = !state.playing;
+        updatePlayButtonUI();
+      });
+
+      // Speed selection
+      speedPills.forEach(pill => {
+        pill.addEventListener('click', () => {
+          speedPills.forEach(p => p.classList.remove('active'));
+          pill.classList.add('active');
+          state.speed = parseFloat(pill.dataset.speed);
+        });
+      });
+
+      // Accent color selection
+      colorSwatches.forEach(swatch => {
+        swatch.addEventListener('click', () => {
+          colorSwatches.forEach(s => s.classList.remove('active'));
+          swatch.classList.add('active');
+          state.accent = swatch.dataset.color;
+        });
+      });
+
+      // Vote buttons
+      const voteButtons = document.querySelectorAll('.vote-btn');
+      voteButtons.forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const candId = btn.dataset.candidate;
+          const name = btn.dataset.name;
+
+          voteButtons.forEach(b => {
+            b.classList.remove('selected');
+            b.innerHTML = '<span>Vote Winner</span> 🏆';
+          });
+          btn.classList.add('selected');
+          btn.innerHTML = '<span>Voted Winner ✓</span> 🏆';
+
+          winnerText.textContent = `Voted Candidate #${candId} (${name}) as the Winner!`;
+          winnerBanner.classList.add('visible');
+          setTimeout(() => {
+            winnerBanner.classList.remove('visible');
+          }, 3500);
+        });
+      });
+
+      // Setup Stage Drag & Seek
+      candidates.forEach(cand => {
+        const stage = cand.stage;
+        const canvas = cand.canvas;
+
+        function updateProgressFromEvent(e) {
+          const rect = canvas.getBoundingClientRect();
+          const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+          state.progress = x / rect.width;
+          cand.mouseX = x;
+          cand.mouseY = e.clientY - rect.top;
+        }
+
+        stage.addEventListener('pointerenter', () => {
+          cand.hover = true;
+          state.hoverCandidate = cand.id;
+        });
+
+        stage.addEventListener('pointerleave', () => {
+          if (!state.isDragging) {
+            cand.hover = false;
+            state.hoverCandidate = null;
+          }
+        });
+
+        stage.addEventListener('pointermove', (e) => {
+          const rect = canvas.getBoundingClientRect();
+          cand.mouseX = e.clientX - rect.left;
+          cand.mouseY = e.clientY - rect.top;
+          if (state.isDragging) {
+            updateProgressFromEvent(e);
+          }
+        });
+
+        stage.addEventListener('pointerdown', (e) => {
+          state.isDragging = true;
+          stage.setPointerCapture(e.pointerId);
+          updateProgressFromEvent(e);
+        });
+
+        stage.addEventListener('pointerup', (e) => {
+          state.isDragging = false;
+          try { stage.releasePointerCapture(e.pointerId); } catch(err) {}
+        });
+
+        stage.addEventListener('pointercancel', (e) => {
+          state.isDragging = false;
+          try { stage.releasePointerCapture(e.pointerId); } catch(err) {}
+        });
+      });
+
+      // Canvas Resizing Helper
+      function resizeCanvas(canvas) {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        const displayWidth = Math.round(rect.width * dpr);
+        const displayHeight = Math.round(rect.height * dpr);
+
+        if (canvas.width !== displayWidth || canvas.height !== displayHeight) {
+          canvas.width = displayWidth;
+          canvas.height = displayHeight;
+        }
+        return { w: rect.width, h: rect.height, dpr };
+      }
+
+      // Fallback renderer if a script is still loading
+      function renderPlaceholderWave(ctx, w, h, candName, time, progress, accent) {
+        ctx.clearRect(0, 0, w, h);
+        const midY = h / 2;
+        const xHead = Math.max(0, Math.min(w, progress * w));
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(xHead, midY);
+        ctx.lineTo(w, midY);
+        ctx.stroke();
+
+        ctx.strokeStyle = accent || '#fbcfe8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let x = 0; x <= xHead; x += 2) {
+          const env = Math.sin((x / Math.max(1, xHead)) * Math.PI);
+          const y = midY + Math.sin(x * 0.08 - time * 3) * 5 * env;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = accent || '#fbcfe8';
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(xHead, midY, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+
+      // Main Animation Loop
+      function tick(now) {
+        const dt = (now - lastTimestamp) / 1000;
+        lastTimestamp = now;
+        state.time = now / 1000;
+
+        if (state.playing && !state.isDragging) {
+          state.progress += (dt * state.speed) / TOTAL_DURATION;
+          if (state.progress > 1) {
+            state.progress = 0;
+          }
+        }
+
+        const curSec = state.progress * TOTAL_DURATION;
+        timeCurrent.textContent = formatTime(curSec);
+
+        candidates.forEach(cand => {
+          const { w, h, dpr } = resizeCanvas(cand.canvas);
+          const ctx = cand.canvas.getContext('2d');
+          ctx.save();
+          ctx.scale(dpr, dpr);
+
+          const candState = {
+            progress: state.progress,
+            playing: state.playing,
+            hover: cand.hover,
+            mouseX: cand.mouseX,
+            mouseY: cand.mouseY,
+            time: state.time,
+            accent: state.accent
+          };
+
+          const renderFn = window[cand.renderFn];
+          if (typeof renderFn === 'function') {
+            if (!cand.loader.classList.contains('hidden')) {
+              cand.loader.classList.add('hidden');
+            }
+            try {
+              renderFn(ctx, w, h, candState);
+            } catch (err) {
+              console.error(`Error in ${cand.renderFn}:`, err);
+              renderPlaceholderWave(ctx, w, h, cand.id, state.time, state.progress, state.accent);
+            }
+          } else {
+            renderPlaceholderWave(ctx, w, h, cand.id, state.time, state.progress, state.accent);
+          }
+
+          ctx.restore();
+        });
+
+        requestAnimationFrame(tick);
+      }
+
+      updatePlayButtonUI();
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

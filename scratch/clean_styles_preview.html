@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Clean UI Scrubber Styles Preview</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #09090b;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 36px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+      width: 100%;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    .header {
+      margin-bottom: 8px;
+    }
+    .header h1 {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 6px;
+    }
+    .header p {
+      font-size: 14px;
+      color: rgba(255, 255, 255, 0.55);
+    }
+
+    .style-card {
+      background: #121216;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+      padding: 24px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    }
+
+    .card-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .badge-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 4px 10px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.08);
+      color: rgba(255, 255, 255, 0.85);
+    }
+    .card-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: #fff;
+    }
+    .card-desc {
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.5);
+      line-height: 1.4;
+    }
+
+    .canvas-wrap {
+      width: 100%;
+      height: 38px;
+      background: #000000;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      border-radius: 10px;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+    }
+
+    canvas {
+      width: 100%;
+      height: 32px;
+      display: block;
+    }
+
+    .time-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.45);
+      letter-spacing: 0.02em;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <h1>Clean UI Scrubber Visualizations</h1>
+    <p>Industry-standard, clean aesthetic designs for the Dynamic Island media player.</p>
+  </div>
+
+  <!-- STYLE 1 -->
+  <div class="style-card" id="cardApple">
+    <div class="card-meta">
+      <div class="badge-wrap">
+        <span class="badge">Style 1</span>
+        <span class="card-title">Apple Dynamic Island / Linear Pill</span>
+      </div>
+      <span class="card-desc">Ultra-minimal 3px hairline rail with hover-expansion and sleek capsule thumb.</span>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="canvasApple"></canvas>
+    </div>
+    <div class="time-row">
+      <span>02:14</span>
+      <span>-01:31</span>
+    </div>
+  </div>
+
+  <!-- STYLE 2 -->
+  <div class="style-card" id="cardAndroid">
+    <div class="card-meta">
+      <div class="badge-wrap">
+        <span class="badge">Style 2</span>
+        <span class="card-title">Expressive Fluid Wave (Android 14 / Material You)</span>
+      </div>
+      <span class="card-desc">Geometric traveling sine wave along the played track, flattens cleanly on pause.</span>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="canvasAndroid"></canvas>
+    </div>
+    <div class="time-row">
+      <span>02:14</span>
+      <span>-01:31</span>
+    </div>
+  </div>
+
+  <!-- STYLE 3 -->
+  <div class="style-card" id="cardSpectrum">
+    <div class="card-meta">
+      <div class="badge-wrap">
+        <span class="badge">Style 3</span>
+        <span class="card-title">Frequency Spectrum Waveform (SoundCloud / Wavesurfer)</span>
+      </div>
+      <span class="card-desc">Vertical audio amplitude bars that illuminate with accent color as playback advances.</span>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="canvasSpectrum"></canvas>
+    </div>
+    <div class="time-row">
+      <span>02:14</span>
+      <span>-01:31</span>
+    </div>
+  </div>
+
+  <!-- STYLE 4 -->
+  <div class="style-card" id="cardRibbon">
+    <div class="card-meta">
+      <div class="badge-wrap">
+        <span class="badge">Style 4</span>
+        <span class="card-title">Luminescent Silk Ribbon (Minimalist Candidate #2)</span>
+      </div>
+      <span class="card-desc">Delicate dual-layer gossamer silk wave with soft pastel luminescence and a pearl dewdrop.</span>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="canvasRibbon"></canvas>
+    </div>
+    <div class="time-row">
+      <span>02:14</span>
+      <span>-01:31</span>
+    </div>
+  </div>
+
+  <script>
+    const dpr = window.devicePixelRatio || 2;
+    const progress = 0.58;
+    const accent = '#f472b6'; // Cute pastel rose
+    const accentCyan = '#38bdf8';
+    const accentLavender = '#c084fc';
+
+    function initCanvas(id) {
+      const c = document.getElementById(id);
+      const w = c.clientWidth;
+      const h = c.clientHeight;
+      c.width = Math.round(w * dpr);
+      c.height = Math.round(h * dpr);
+      const ctx = c.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { c, ctx, w, h };
+    }
+
+    // 1. Apple Dynamic Island Pill
+    {
+      const { ctx, w, h } = initCanvas('canvasApple');
+      const midY = h / 2;
+      const splitX = w * progress;
+      const r = 2.5;
+
+      // Unplayed track
+      ctx.beginPath();
+      ctx.roundRect(splitX + 4, midY - r, w - splitX - 4, r * 2, r);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.fill();
+
+      // Played track
+      ctx.beginPath();
+      ctx.roundRect(0, midY - r, splitX - 4, r * 2, r);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+
+      // Capsule Thumb
+      const tw = 4;
+      const th = 14;
+      ctx.beginPath();
+      ctx.roundRect(splitX - tw/2, midY - th/2, tw, th, tw/2);
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowColor = 'rgba(0,0,0,0.4)';
+      ctx.shadowBlur = 6;
+      ctx.fill();
+    }
+
+    // 2. Android 14 Tiramisu Wavy Scrubber
+    {
+      const { ctx, w, h } = initCanvas('canvasAndroid');
+      const midY = h / 2;
+      const splitX = w * progress;
+      const gap = 5;
+
+      // Unplayed track
+      ctx.beginPath();
+      ctx.moveTo(splitX + gap, midY);
+      ctx.lineTo(w, midY);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Played squiggly wave
+      ctx.beginPath();
+      ctx.moveTo(0, midY);
+      const waveEnd = splitX - gap;
+      for (let x = 0; x <= waveEnd; x += 1) {
+        const env = Math.sin((x / waveEnd) * Math.PI);
+        const y = midY + Math.sin(x * 0.18) * 4.2 * Math.min(1, env * 1.5);
+        ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = 6;
+      ctx.stroke();
+
+      // Capsule Thumb
+      ctx.beginPath();
+      ctx.roundRect(splitX - 2.5, midY - 7, 5, 14, 2.5);
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowColor = 'rgba(0,0,0,0.5)';
+      ctx.shadowBlur = 5;
+      ctx.fill();
+    }
+
+    // 3. Frequency Spectrum Waveform (Bars)
+    {
+      const { ctx, w, h } = initCanvas('canvasSpectrum');
+      const midY = h / 2;
+      const barWidth = 3;
+      const barGap = 3;
+      const totalBarSpace = barWidth + barGap;
+      const numBars = Math.floor(w / totalBarSpace);
+      const splitX = w * progress;
+
+      // Seeded deterministic pseudo-audio waveform profile
+      for (let i = 0; i < numBars; i++) {
+        const x = i * totalBarSpace;
+        const norm = i / numBars;
+        // Natural audio spectrum envelope
+        const heightFactor = Math.sin(norm * Math.PI) * 0.6 + Math.sin(norm * 14) * 0.25 + Math.sin(norm * 32) * 0.15;
+        const barH = Math.max(4, Math.abs(heightFactor) * (h * 0.8));
+
+        ctx.beginPath();
+        ctx.roundRect(x, midY - barH / 2, barWidth, barH, 1.5);
+        if (x <= splitX) {
+          ctx.fillStyle = accentLavender;
+          ctx.shadowColor = 'rgba(192, 132, 252, 0.4)';
+          ctx.shadowBlur = 4;
+        } else {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+          ctx.shadowBlur = 0;
+        }
+        ctx.fill();
+      }
+
+      // Vertical needle indicator
+      ctx.beginPath();
+      ctx.moveTo(splitX, midY - 14);
+      ctx.lineTo(splitX, midY + 14);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.lineCap = 'round';
+      ctx.shadowColor = 'rgba(0,0,0,0.6)';
+      ctx.shadowBlur = 4;
+      ctx.stroke();
+    }
+
+    // 4. Luminescent Silk Ribbon (Candidate #2 refined)
+    {
+      const { ctx, w, h } = initCanvas('canvasRibbon');
+      const midY = h / 2;
+      const splitX = w * progress;
+
+      // Unplayed track
+      ctx.beginPath();
+      ctx.moveTo(splitX + 6, midY);
+      ctx.lineTo(w, midY);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Translucent Silk Ribbon fill between dual harmonics
+      ctx.beginPath();
+      const waveEnd = splitX - 2;
+      for (let x = 0; x <= waveEnd; x += 1) {
+        const env = Math.pow(Math.sin((x / waveEnd) * Math.PI), 0.85);
+        const y1 = midY + Math.sin(x * 0.08) * 4.5 * env;
+        if (x === 0) ctx.moveTo(x, y1);
+        else ctx.lineTo(x, y1);
+      }
+      for (let x = waveEnd; x >= 0; x -= 1) {
+        const env = Math.pow(Math.sin((x / waveEnd) * Math.PI), 0.85);
+        const y2 = midY + Math.sin(x * 0.08 + 1.2) * 3.2 * env;
+        ctx.lineTo(x, y2);
+      }
+      ctx.closePath();
+      const ribbonGrad = ctx.createLinearGradient(0, 0, splitX, 0);
+      ribbonGrad.addColorStop(0, 'rgba(244, 114, 182, 0.22)');
+      ribbonGrad.addColorStop(0.5, 'rgba(192, 132, 252, 0.28)');
+      ribbonGrad.addColorStop(1, 'rgba(56, 189, 248, 0.35)');
+      ctx.fillStyle = ribbonGrad;
+      ctx.fill();
+
+      // Primary silk filament line
+      ctx.beginPath();
+      for (let x = 0; x <= waveEnd; x += 1) {
+        const env = Math.pow(Math.sin((x / waveEnd) * Math.PI), 0.85);
+        const y = midY + Math.sin(x * 0.08) * 4.5 * env;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = '#c4b5fd';
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+      ctx.shadowColor = 'rgba(196, 181, 253, 0.6)';
+      ctx.shadowBlur = 5;
+      ctx.stroke();
+
+      // Pearl Dewdrop Playhead
+      ctx.beginPath();
+      ctx.arc(splitX, midY, 12, 0, Math.PI * 2);
+      const halo = ctx.createRadialGradient(splitX, midY, 2, splitX, midY, 12);
+      halo.addColorStop(0, 'rgba(244, 114, 182, 0.4)');
+      halo.addColorStop(1, 'transparent');
+      ctx.fillStyle = halo;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(splitX, midY, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowColor = 'rgba(244, 114, 182, 0.8)';
+      ctx.shadowBlur = 6;
+      ctx.fill();
+    }
+  </script>
+</body>
+</html>
