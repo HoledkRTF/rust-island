@@ -23,13 +23,19 @@
       -webkit-user-select: none;
     }
 
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden !important;
+    }
+
     body {
       background: transparent;
-      overflow: hidden;
       display: flex;
       justify-content: center;
       align-items: flex-start;
-      height: 100vh;
       font-family: "Segoe UI Variable Display", "Segoe UI", -apple-system,
         BlinkMacSystemFont, "SF Pro Display", Roboto, sans-serif;
       -webkit-font-smoothing: antialiased;
@@ -226,6 +232,7 @@
       position: relative;
       z-index: 2;
       height: 100%;
+      overflow: hidden;
     }
     #island.expanded .card-content {
       opacity: 1;
@@ -1458,6 +1465,7 @@
       height: 100%;
       box-sizing: border-box;
       padding-top: 2px;
+      overflow: hidden;
     }
     #viewMedia.lyrics-mode .lyrics-drawer {
       display: flex;
@@ -2013,6 +2021,9 @@
     /* ---------- EXPAND / COLLAPSE ---------- */
     window.expandIsland = function(open) {
       island.classList.toggle('expanded', open);
+      window.scrollTo(0, 0);
+      if (document.documentElement) document.documentElement.scrollTop = 0;
+      if (document.body) document.body.scrollTop = 0;
       if (open) {
         if (island.classList.contains('toast-active')) {
           dismissToast();
@@ -2022,6 +2033,12 @@
         if (currentTab === 'hud') refreshHUD();
       }
     };
+
+    window.addEventListener('scroll', () => {
+      if (window.scrollX !== 0 || window.scrollY !== 0) {
+        window.scrollTo(0, 0);
+      }
+    });
 
     if (window.__TAURI__?.event?.listen) {
       window.__TAURI__.event.listen('island-expanded', (e) => {
@@ -2069,6 +2086,9 @@
 
     function switchTab(tab) {
       if (!tabMap[tab]) return;
+      window.scrollTo(0, 0);
+      if (document.documentElement) document.documentElement.scrollTop = 0;
+      if (document.body) document.body.scrollTop = 0;
       hideNotification();
       currentTab = tab;
       document.querySelectorAll('.tabbar .nav-icon').forEach(el => el.classList.remove('active'));
@@ -2713,7 +2733,11 @@
           const nextActive = document.getElementById(`lyric-${matchIdx}`);
           if (nextActive) {
             nextActive.classList.add('active');
-            nextActive.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const list = document.getElementById('lyricsList');
+            if (list) {
+              const targetTop = nextActive.offsetTop - (list.clientHeight / 2) + (nextActive.clientHeight / 2);
+              list.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+            }
           }
         }
       }
@@ -2739,6 +2763,9 @@
       const viewMedia = document.getElementById('viewMedia');
       if (viewMedia) viewMedia.classList.toggle('lyrics-mode', isLyricsOpen);
       if (btn) btn.classList.toggle('active', isLyricsOpen);
+      window.scrollTo(0, 0);
+      if (document.documentElement) document.documentElement.scrollTop = 0;
+      if (document.body) document.body.scrollTop = 0;
 
       if (isLyricsOpen) {
         const title = document.getElementById('trackTitle').innerText;
