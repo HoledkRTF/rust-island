@@ -2147,6 +2147,7 @@
         if (island.classList.contains('toast-active')) {
           dismissToast();
         }
+        hideNotification();
         updateMedia();
         refreshVolume();
         if (currentTab === 'hud') refreshHUD();
@@ -2502,14 +2503,17 @@
 
         if (data && data.title && data.title !== 'Nothing playing') {
           if (lastMediaTrackTitle && data.title !== lastMediaTrackTitle) {
-            handleIncomingNotification({
-              id: 'media-' + Date.now(),
-              title: data.title,
-              body: data.artist || 'Now Playing',
-              app_name: 'Now Playing',
-              icon: data.thumbnail_base64 ? ('img:data:image/jpeg;base64,' + data.thumbnail_base64) : 'music',
-              timestamp_ms: Date.now()
-            });
+            // Only trigger now-playing notification alert if NOT currently expanded / hovered!
+            if (!island.classList.contains('expanded')) {
+              handleIncomingNotification({
+                id: 'media-' + Date.now(),
+                title: data.title,
+                body: data.artist || 'Now Playing',
+                app_name: 'Now Playing',
+                icon: data.thumbnail_base64 ? ('img:data:image/jpeg;base64,' + data.thumbnail_base64) : 'music',
+                timestamp_ms: Date.now()
+              });
+            }
           }
           if (data.title !== lastMediaTrackTitle || !lyricsTrackKey) {
             fetchLyrics(data.title, data.artist || '');
@@ -3656,7 +3660,10 @@
       if (!island.classList.contains('expanded')) {
         showPillToast(notif);
       } else {
-        showCardNotifBanner(notif);
+        // Do not interrupt the user with a banner if it's a Now Playing track change while hovering
+        if (notif.app_name !== 'Now Playing' && !notif.id?.startsWith('media-')) {
+          showCardNotifBanner(notif);
+        }
       }
     }
 
