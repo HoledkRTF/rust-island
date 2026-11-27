@@ -1,5 +1,23 @@
 # rust-island Changelog
 
+## 2026-11-27 (Update 13l) — Ask Before Staying Active in Fullscreen Apps
+
+### Change
+- Update 13k made the island inert for every fullscreen app without saying so. Now the first time a new fullscreen app takes the foreground, the island asks whether the notch should stay active in it.
+
+### App Identity (`src-tauri/src/lib.rs`)
+- `describe_window()` resolves the foreground process: the lowercased exe path is the stable key, while the window title is the label (so it reads "StateOfDecay2", not "StateOfDecay2-Win64-Shipping"). Protected processes fall back to the window title.
+- Answers are persisted per app in `<app_config_dir>/fullscreen_apps.json` (`true` = notch stays active, `false` = stays click-through).
+
+### One-Time Prompt
+- While a fullscreen game is detected the island shows a 400×56 prompt bar: **"<app> is fullscreen — keep the notch active in this app?"** with **Notch off** / **Notch on**.
+- The prompt auto-dismisses after 12 s and defaults to notch-off; unanswered apps are asked about once per session. A pending question is not discarded when the foreground briefly flicks to the island itself (startup/webview focus).
+- Only the prompt bar's own rect becomes clickable while gaming, and only once the pointer is over it; the rest of the window stays `WS_EX_TRANSPARENT`, so stray clicks still reach the game.
+
+### Commands & Tray
+- New commands: `get_pending_fullscreen_prompt`, `answer_fullscreen_prompt`, `dismiss_fullscreen_prompt`, `forget_fullscreen_apps`.
+- New tray item **Forget fullscreen app choices** clears the remembered answers.
+
 ## 2026-11-27 (Update 13k) — Game Mode Click-Through
 
 ### Root Cause

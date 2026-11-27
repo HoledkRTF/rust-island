@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -10,9 +11,9 @@ use sysinfo::{Networks, System};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager};
-use windows::core::{GUID, HRESULT, HSTRING, Interface, PCWSTR};
+use windows::core::{GUID, HRESULT, HSTRING, Interface, PCWSTR, PWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{HANDLE, HWND, POINT, RECT};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
     MONITOR_DEFAULTTONEAREST,
@@ -27,6 +28,10 @@ use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
     STGM_READ,
 };
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION,
+};
 use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL,
@@ -37,8 +42,9 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowLongW, GetWindowRect,
-    IsWindowVisible, PeekMessageW, SetWindowLongW, GWL_EXSTYLE, GWL_STYLE, MSG, PM_NOREMOVE,
-    WM_HOTKEY, WS_CAPTION, WS_EX_TRANSPARENT, WS_THICKFRAME,
+    GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PeekMessageW, SetWindowLongW,
+    GWL_EXSTYLE, GWL_STYLE, MSG, PM_NOREMOVE, WM_HOTKEY, WS_CAPTION, WS_EX_TRANSPARENT,
+    WS_THICKFRAME,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -49,6 +55,9 @@ const PILL_VISIBLE: (f64, f64) = (124.0, 14.0);
 const PILL_HOVER_HEIGHT: f64 = 36.0;
 const CARD: (f64, f64) = (480.0, 220.0);
 const CARD_HOVER_HEIGHT: f64 = 185.0;
+/// Size of the "keep the notch active in this app?" bar, in CSS pixels.
+const PROMPT_BAR: (f64, f64) = (400.0, 56.0);
+const PROMPT_TIMEOUT: Duration = Duration::from_secs(15);
 const DAEMON_RETRY_AFTER: Duration = Duration::from_secs(30);
 const MAX_CLIPS: usize = 20;
 const MAX_STASHED_FILES: usize = 10;
@@ -136,6 +145,15 @@ pub struct StashedFile {
     pub size_str: String,
 }
 
+/// A fullscreen app the island has been asked about (or is about to ask about).
+#[derive(Clone, Debug)]
+struct ForegroundApp {
+    /// Stable identity: lowercased exe path, or `title:<window title>` as a fallback.
+    key: String,
+    /// Short label shown in the prompt.
+    name: String,
+}
+
 struct DaemonConnection {
     child: Child,
     reader: BufReader<ChildStdout>,
@@ -166,6 +184,17 @@ struct AppState {
     lyrics_active: AtomicBool,
     /// Set from the tray icon: always keep the island click-through, even when hovered.
     gaming_forced: AtomicBool,
+    /// Persisted per-app answer to "keep the notch active while fullscreen?".
+    /// `true` = notch stays active, `false` = notch stays click-through.
+    fullscreen_decisions: Mutex<HashMap<String, bool>>,
+    /// Apps already asked about this session (answered or timed out).
+    fullscreen_asked: Mutex<HashSet<String>>,
+    /// The app currently being asked about, if the prompt is open.
+    fullscreen_prompt: Mutex<Option<ForegroundApp>>,
+    /// Safety-net deadline for the prompt (the UI also auto-dismisses).
+    prompt_until: Mutex<Option<Instant>>,
+    /// Where `fullscreen_decisions` is stored between runs.
+    decisions_path: Mutex<Option<PathBuf>>,
 }
 
 impl AppState {
@@ -1222,6 +1251,63 @@ fn set_lyrics_island_active(active: bool, state: tauri::State<AppState>) {
     state.lyrics_active.store(active, Ordering::Relaxed);
 }
 
+/// Name of the app whose "keep notch active?" prompt is open, if any.
+#[tauri::command]
+fn get_pending_fullscreen_prompt(state: tauri::State<AppState>) -> Option<String> {
+    state
+        .fullscreen_prompt
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|prompt| prompt.name.clone())
+}
+
+/// Records the user's answer for the app in the open prompt and applies it now.
+#[tauri::command]
+fn answer_fullscreen_prompt(
+    allow: bool,
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+) -> bool {
+    let Some(prompt) = state.fullscreen_prompt.lock().unwrap().take() else {
+        return allow;
+    };
+    *state.prompt_until.lock().unwrap() = None;
+
+    let decisions = {
+        let mut decisions = state.fullscreen_decisions.lock().unwrap();
+        decisions.insert(prompt.key, allow);
+        decisions.clone()
+    };
+    if let Some(path) = state.decisions_path.lock().unwrap().clone() {
+        save_fullscreen_decisions(&path, &decisions);
+    }
+
+    let _ = app.emit("fullscreen-prompt-close", ());
+    allow
+}
+
+/// Closes the prompt without remembering an answer (notch stays off this session).
+#[tauri::command]
+fn dismiss_fullscreen_prompt(app: tauri::AppHandle, state: tauri::State<AppState>) {
+    close_fullscreen_prompt(&state, &app);
+}
+
+/// Clears every remembered fullscreen-app answer so the prompts come back.
+#[tauri::command]
+fn forget_fullscreen_apps(app: tauri::AppHandle, state: tauri::State<AppState>) {
+    let decisions = {
+        let mut decisions = state.fullscreen_decisions.lock().unwrap();
+        decisions.clear();
+        HashMap::new()
+    };
+    state.fullscreen_asked.lock().unwrap().clear();
+    if let Some(path) = state.decisions_path.lock().unwrap().clone() {
+        save_fullscreen_decisions(&path, &decisions);
+    }
+    close_fullscreen_prompt(&state, &app);
+}
+
 /// True when the OS cursor sits on the part of the window that is drawn:
 /// the visible pill with generous hover margins while resting, the whole card while open.
 fn cursor_on_island(hwnd: windows::Win32::Foundation::HWND, expanded: bool, toast_active: bool, lyrics_active: bool) -> bool {
@@ -1267,27 +1353,99 @@ fn cursor_on_island(hwnd: windows::Win32::Foundation::HWND, expanded: bool, toas
     x >= left && x < left + hover_w && y >= rect.top && y < rect.top + hover_h
 }
 
-/// True when a game (or any other fullscreen app) owns the foreground.
-///
-/// Gamers aim at the top-centre of the screen, which is exactly where the notch
-/// sits, so while a game is fullscreen the island must never expand or accept a
-/// click. Exclusive D3D games are reported by the shell; borderless/windowed
-/// fullscreen games are detected by a caption-less foreground window covering
-/// exactly one monitor.
-fn fullscreen_app_in_foreground(own: HWND) -> bool {
+/// True when the pointer is deliberately over the fullscreen prompt bar, the
+/// only region that may receive clicks while a game is running.
+fn cursor_on_prompt(hwnd: HWND) -> bool {
+    let mut rect = RECT::default();
+    if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() {
+        return false;
+    }
+    let mut point = POINT::default();
+    if unsafe { GetCursorPos(&mut point) }.is_err() {
+        return false;
+    }
+    let win_w = (rect.right - rect.left).max(1);
+    let scale = (win_w as f64 / CARD.0).max(0.5);
+    let width = (PROMPT_BAR.0 * scale) as i32;
+    let height = (PROMPT_BAR.1 * scale) as i32;
+    let left = rect.left + (win_w - width) / 2;
+    point.x >= left && point.x < left + width && point.y >= rect.top && point.y < rect.top + height
+}
+
+/// Identifies the window behind the prompt: the exe path gives a stable identity,
+/// the window title gives a readable label ("StateOfDecay2", not
+/// "StateOfDecay2-Win64-Shipping").
+fn describe_window(hwnd: HWND) -> ForegroundApp {
     unsafe {
-        if let Ok(state) = SHQueryUserNotificationState() {
-            if state == QUNS_RUNNING_D3D_FULL_SCREEN
-                || state == QUNS_BUSY
-                || state == QUNS_PRESENTATION_MODE
-            {
-                return true;
+        let mut title = [0u16; 256];
+        let title_len = GetWindowTextW(hwnd, &mut title).max(0) as usize;
+        let title = String::from_utf16_lossy(&title[..title_len.min(256)]);
+        let title = title.trim();
+
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+
+        if pid != 0 {
+            if let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                let mut buf = [0u16; 1024];
+                let mut len = buf.len() as u32;
+                let resolved = QueryFullProcessImageNameW(
+                    handle,
+                    PROCESS_NAME_WIN32,
+                    PWSTR(buf.as_mut_ptr()),
+                    &mut len,
+                )
+                .is_ok()
+                    && len > 0;
+                let _ = CloseHandle(handle);
+                if resolved {
+                    let path = String::from_utf16_lossy(&buf[..len as usize]);
+                    let stem = Path::new(&path)
+                        .file_stem()
+                        .map(|stem| stem.to_string_lossy().to_string())
+                        .filter(|stem| !stem.is_empty());
+                    let name = if !title.is_empty() && title.chars().count() <= 48 {
+                        title.to_string()
+                    } else {
+                        stem.unwrap_or_else(|| "Fullscreen app".into())
+                    };
+                    return ForegroundApp {
+                        key: path.to_lowercase(),
+                        name,
+                    };
+                }
             }
         }
 
+        // Protected / elevated processes can refuse the exe query; the title is
+        // a usable identity as long as it is stable enough.
+        let name = if title.is_empty() { "Fullscreen app" } else { title };
+        ForegroundApp {
+            key: format!("title:{}", name.to_lowercase()),
+            name: name.to_string(),
+        }
+    }
+}
+
+/// Returns the app owning the foreground when it is running fullscreen.
+///
+/// Gamers aim at the top-centre of the screen, which is exactly where the notch
+/// sits. Exclusive D3D games are reported by the shell; borderless/windowed
+/// fullscreen games are detected by a caption-less foreground window covering
+/// exactly one monitor.
+fn fullscreen_foreground_app(own: HWND) -> Option<ForegroundApp> {
+    unsafe {
+        let shell_fullscreen = SHQueryUserNotificationState()
+            .map(|state| {
+                state == QUNS_RUNNING_D3D_FULL_SCREEN
+                    || state == QUNS_BUSY
+                    || state == QUNS_PRESENTATION_MODE
+            })
+            .unwrap_or(false);
+
         let foreground = GetForegroundWindow();
         if foreground.0.is_null() || foreground == own || !IsWindowVisible(foreground).as_bool() {
-            return false;
+            return None;
         }
 
         // Ignore the desktop/shell: they are caption-less and can cover the screen.
@@ -1299,38 +1457,141 @@ fn fullscreen_app_in_foreground(own: HWND) -> bool {
                 class.as_str(),
                 "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "TaskListThumbnailWnd"
             ) {
-                return false;
+                return None;
             }
         }
 
-        // A maximized desktop window keeps its caption/thick frame; fullscreen
-        // games and video players drop both.
-        let style = GetWindowLongW(foreground, GWL_STYLE) as u32;
-        if style & (WS_CAPTION.0 | WS_THICKFRAME.0) != 0 {
-            return false;
+        if !shell_fullscreen {
+            // A maximized desktop window keeps its caption/thick frame; fullscreen
+            // games and video players drop both.
+            let style = GetWindowLongW(foreground, GWL_STYLE) as u32;
+            if style & (WS_CAPTION.0 | WS_THICKFRAME.0) != 0 {
+                return None;
+            }
+
+            let monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
+            if monitor.0.is_null() {
+                return None;
+            }
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+                return None;
+            }
+            let mut rect = RECT::default();
+            if GetWindowRect(foreground, &mut rect).is_err() {
+                return None;
+            }
+            let screen = info.rcMonitor;
+            const TOLERANCE: i32 = 2;
+            let covers_monitor = (rect.left - screen.left).abs() <= TOLERANCE
+                && (rect.top - screen.top).abs() <= TOLERANCE
+                && (rect.right - screen.right).abs() <= TOLERANCE
+                && (rect.bottom - screen.bottom).abs() <= TOLERANCE;
+            if !covers_monitor {
+                return None;
+            }
         }
 
-        let monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
-        if monitor.0.is_null() {
-            return false;
+        Some(describe_window(foreground))
+    }
+}
+
+fn load_fullscreen_decisions(path: &Path) -> HashMap<String, bool> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_fullscreen_decisions(path: &Path, decisions: &HashMap<String, bool>) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(text) = serde_json::to_string_pretty(decisions) {
+        let _ = std::fs::write(path, text);
+    }
+}
+
+fn close_fullscreen_prompt(state: &AppState, app: &tauri::AppHandle) {
+    let was_open = state.fullscreen_prompt.lock().unwrap().take().is_some();
+    *state.prompt_until.lock().unwrap() = None;
+    if was_open {
+        let _ = app.emit("fullscreen-prompt-close", ());
+    }
+}
+
+/// Decides whether the island must stay inert, and asks about apps it has not
+/// seen before (once per session). Returns the effective gaming state.
+fn refresh_gaming_state(state: &AppState, app: &tauri::AppHandle, hwnd: HWND) -> bool {
+    // An unanswered prompt defaults to "notch off" and is remembered for the session.
+    let expired = {
+        let mut until = state.prompt_until.lock().unwrap();
+        match *until {
+            Some(deadline) if Instant::now() >= deadline => {
+                *until = None;
+                true
+            }
+            _ => false,
         }
-        let mut info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
-            return false;
+    };
+    if expired {
+        close_fullscreen_prompt(state, app);
+    }
+
+    if state.gaming_forced.load(Ordering::Relaxed) {
+        close_fullscreen_prompt(state, app);
+        return true;
+    }
+
+    let Some(foreground) = fullscreen_foreground_app(hwnd) else {
+        // The foreground can flick to the island itself (startup/webview focus) or
+        // to a short-lived overlay; a pending question stays open until it is
+        // answered or times out rather than being lost to a transient change.
+        return state.fullscreen_prompt.lock().unwrap().is_some();
+    };
+
+    let decision = state
+        .fullscreen_decisions
+        .lock()
+        .unwrap()
+        .get(&foreground.key)
+        .copied();
+
+    match decision {
+        Some(allow) => {
+            close_fullscreen_prompt(state, app);
+            !allow
         }
-        let mut rect = RECT::default();
-        if GetWindowRect(foreground, &mut rect).is_err() {
-            return false;
+        None => {
+            let prompt_open = state
+                .fullscreen_prompt
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|prompt| prompt.key == foreground.key)
+                .unwrap_or(false);
+
+            if !prompt_open {
+                // `insert` returns false when this app was already asked about.
+                let first_ask = state
+                    .fullscreen_asked
+                    .lock()
+                    .unwrap()
+                    .insert(foreground.key.clone());
+                if first_ask {
+                    *state.fullscreen_prompt.lock().unwrap() = Some(foreground.clone());
+                    *state.prompt_until.lock().unwrap() = Some(Instant::now() + PROMPT_TIMEOUT);
+                    let _ = app.emit(
+                        "fullscreen-prompt",
+                        serde_json::json!({ "app": foreground.name }),
+                    );
+                }
+            }
+            true
         }
-        let screen = info.rcMonitor;
-        const TOLERANCE: i32 = 2;
-        (rect.left - screen.left).abs() <= TOLERANCE
-            && (rect.top - screen.top).abs() <= TOLERANCE
-            && (rect.right - screen.right).abs() <= TOLERANCE
-            && (rect.bottom - screen.bottom).abs() <= TOLERANCE
     }
 }
 
@@ -1372,8 +1633,7 @@ fn spawn_hover_monitor(app: tauri::AppHandle) {
             // Fullscreen games are polled less often than the hover area; the
             // shell query is cheap but pointless at 16 Hz.
             if gaming_checked_at.elapsed() >= Duration::from_millis(400) {
-                let forced = window.state::<AppState>().gaming_forced.load(Ordering::Relaxed);
-                gaming = forced || fullscreen_app_in_foreground(hwnd);
+                gaming = refresh_gaming_state(&window.state::<AppState>(), &app, hwnd);
                 gaming_checked_at = Instant::now();
             }
 
@@ -1382,7 +1642,9 @@ fn spawn_hover_monitor(app: tauri::AppHandle) {
             let lyrics_active = window.state::<AppState>().lyrics_active.load(Ordering::Relaxed);
 
             // While a game is fullscreen the island is inert: no hover expansion,
-            // no click capture. The window stays on top but clicks go to the game.
+            // no click capture. The only interactive zone is the one-time
+            // "keep the notch active?" prompt, and only once the pointer is
+            // deliberately over it so stray clicks still reach the game.
             if gaming {
                 if expanded {
                     expanded = false;
@@ -1391,9 +1653,16 @@ fn spawn_hover_monitor(app: tauri::AppHandle) {
                     let _ = window.emit("island-expanded", false);
                     let _ = window.eval("window.expandIsland && window.expandIsland(false);");
                 }
-                if click_through != Some(true) {
-                    set_click_through(hwnd, true);
-                    click_through = Some(true);
+                let prompt_open = window
+                    .state::<AppState>()
+                    .fullscreen_prompt
+                    .lock()
+                    .unwrap()
+                    .is_some();
+                let want_click_through = !(prompt_open && cursor_on_prompt(hwnd));
+                if click_through != Some(want_click_through) {
+                    set_click_through(hwnd, want_click_through);
+                    click_through = Some(want_click_through);
                 }
                 continue;
             }
@@ -1628,9 +1897,11 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         false,
         None::<&str>,
     )?;
+    let forget_games =
+        MenuItem::with_id(app, "forget-games", "Forget fullscreen app choices", true, None::<&str>)?;
     let desktop = MenuItem::with_id(app, "desktop", "Toggle desktop", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &gaming, &desktop, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &gaming, &forget_games, &desktop, &quit])?;
 
     let gaming_item = gaming.clone();
 
@@ -1646,6 +1917,16 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                     let next = !state.gaming_forced.load(Ordering::Relaxed);
                     state.gaming_forced.store(next, Ordering::Relaxed);
                     let _ = gaming_item.set_checked(next);
+                }
+            }
+            "forget-games" => {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.fullscreen_decisions.lock().unwrap().clear();
+                    state.fullscreen_asked.lock().unwrap().clear();
+                    if let Some(path) = state.decisions_path.lock().unwrap().clone() {
+                        save_fullscreen_decisions(&path, &HashMap::new());
+                    }
+                    close_fullscreen_prompt(&state, app);
                 }
             }
             "desktop" => {
@@ -1704,6 +1985,11 @@ pub fn run() {
             toast_active: AtomicBool::new(false),
             lyrics_active: AtomicBool::new(false),
             gaming_forced: AtomicBool::new(false),
+            fullscreen_decisions: Mutex::new(HashMap::new()),
+            fullscreen_asked: Mutex::new(HashSet::new()),
+            fullscreen_prompt: Mutex::new(None),
+            prompt_until: Mutex::new(None),
+            decisions_path: Mutex::new(None),
         })
         .setup(|app| {
             // Prefer the daemon script shipped next to the executable (bundled resource).
@@ -1713,6 +1999,15 @@ pub fn run() {
                     let state = app.state::<AppState>();
                     *state.daemon_script.lock().unwrap() = Some(bundled);
                 }
+            }
+
+            // Remember which fullscreen apps the user allowed the notch in.
+            if let Ok(dir) = app.path().app_config_dir() {
+                let path = dir.join("fullscreen_apps.json");
+                let decisions = load_fullscreen_decisions(&path);
+                let state = app.state::<AppState>();
+                *state.decisions_path.lock().unwrap() = Some(path);
+                *state.fullscreen_decisions.lock().unwrap() = decisions;
             }
 
             if let Some(window) = app.get_webview_window("main") {
@@ -1760,6 +2055,10 @@ pub fn run() {
             toggle_expand,
             set_toast_active,
             set_lyrics_island_active,
+            get_pending_fullscreen_prompt,
+            answer_fullscreen_prompt,
+            dismiss_fullscreen_prompt,
+            forget_fullscreen_apps,
             trigger_test_toast,
             get_mic_mute,
             toggle_mic_mute,

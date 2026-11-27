@@ -1,6 +1,6 @@
 # Project Handoff & Session State
 
-**Timestamp:** 2026-11-27 18:30 IST  
+**Timestamp:** 2026-11-27 19:50 IST  
 **Primary Project Root:** `C:\Users\clint\Documents\antigravity\rust-island`  
 **Application:** `rust-island` (Windows Dynamic Island desktop app built with Tauri v2 + Rust + Vanilla JS/HTML/CSS)  
 
@@ -19,7 +19,7 @@
 
 ## 2. Active Process & Runtime Constraints
 
-- **Running Binary:** `rust-island.exe` (Session 1) - built from Update 13k
+- **Running Binary:** `rust-island.exe` (Session 1) - built from Update 13l
 - **Startup on PC Boot / Logon:** Configured via `RustIslandTask` (`LogonTrigger`), starts automatically on user login with no battery restrictions and no execution time limit.
 - **Zero-Console Subsystem:** Configured with unconditional `#![windows_subsystem = "windows"]` in `src-tauri/src/main.rs`, ensuring Windows never opens a terminal window.
 - **Non-Blocking Win32 Hover Detection:** Uses direct `GetWindowRect` and `SetWindowLongW` (`WS_EX_TRANSPARENT`), preventing cross-thread event loop deadlocks.
@@ -82,25 +82,29 @@
 
 ---
 
-## 4. Last Task Completed (Update 13k: Game Mode Click-Through)
+## 4. Last Task Completed (Update 13l: Fullscreen App Prompt)
 
 ### User Request
-> "I DONT WANT TO BE ABLE TO CLICK INTO THE NOTCH WHILE GAMING"
+> "when it detects new apps which go fullscreen, ask if i want the notch active"
 
 ### Implementation
-- **Auto game detection (`src-tauri/src/lib.rs`):** `fullscreen_app_in_foreground()` reports a shell-level fullscreen state (`SHQueryUserNotificationState` = D3D fullscreen / busy / presentation) or a caption-less foreground window whose rect matches a monitor exactly (borderless/windowed-fullscreen games). Desktop/shell window classes are ignored.
-- **Hover loop (`spawn_hover_monitor`):** while gaming is active the island collapses, is forced to `WS_EX_TRANSPARENT` (fully click-through), and never expands on hover. Detection is re-polled every 400 ms, so the island becomes interactive again as soon as the game loses the foreground.
-- **Manual override (`build_tray`):** new checkable tray item "Gaming mode (block notch)" that forces the same click-through state on demand (stored in `AppState::gaming_forced`).
-- **Dependency:** enabled the `Win32_UI_Shell` feature on the `windows` crate for `SHQueryUserNotificationState`.
+- **App identity (`src-tauri/src/lib.rs`):** `describe_window()` uses the foreground process's lowercased exe path as the stable key and the window title as the display label (falls back to the title for protected processes).
+- **Ask once per app:** `refresh_gaming_state()` keeps a persistent `fullscreen_decisions` map (`<app_config_dir>/fullscreen_apps.json`) plus a per-session `fullscreen_asked` set. Unknown fullscreen apps emit `fullscreen-prompt`; answered apps apply immediately.
+- **Prompt UI (`src/index.html`):** 400×56 bar showing "<app> is fullscreen / Keep the notch active in this app?" with **Notch off** / **Notch on** buttons. Auto-dismisses after 12 s (notch-off default), and only the bar's rect becomes clickable while gaming (`cursor_on_prompt`), so the rest of the window remains click-through.
+- **Commands / tray:** `get_pending_fullscreen_prompt`, `answer_fullscreen_prompt`, `dismiss_fullscreen_prompt`, `forget_fullscreen_apps`; tray item **Forget fullscreen app choices** clears stored answers.
+- **Robustness:** a pending question survives transient foreground changes (e.g. the island itself taking focus on startup) instead of being discarded.
+- **Dependency:** enabled the `Win32_System_Threading` feature on the `windows` crate for `OpenProcess` / `QueryFullProcessImageNameW`.
 
 ### Verification
-- `cargo check` clean; release rebuilt via `npm run tauri build` and relaunched through `RustIslandTask`.
+- Live: State of Decay 2 (exclusive fullscreen, `UnrealWindow`) triggered the prompt over the game and the buttons rendered correctly; answering persisted a decision and closed the prompt.
+- `cargo check` clean, frontend script passes `node --check`; release rebuilt and relaunched via `RustIslandTask`.
 
 ---
 
 ## 5. Next Steps for Next Session
 
-1. Live-verify game mode with an exclusive-fullscreen game, a borderless-windowed game, and a fullscreen video (island must stay click-through and never expand).
-2. Verify the island returns to normal hover behaviour after alt-tabbing out of a game, and that the tray override toggles as expected.
-3. Optional polish: cache app icons to disk so a cold start shows the logo without the first-poll PowerShell delay.
-4. Remember the runtime ritual: `Stop-Process -Name rust-island -Force` → `npm run tauri build` → `schtasks /run /tn "RustIslandTask"`.
+1. Live-verify the prompt's Notch on/Notch off buttons with a real game, and that a remembered answer survives an app restart.
+2. Verify the prompt auto-dismisses after 12 s without remembering an answer, and that the game is asked about again after restarting rust-island.
+3. Confirm borderless-windowed games (caption-less window covering the monitor) are detected and prompted; fullscreen videos should prompt the same way.
+4. Optional polish: cache app icons to disk so a cold start shows the logo without the first-poll PowerShell delay.
+5. Remember the runtime ritual: `Stop-Process -Name rust-island -Force` → `npm run tauri build` → `schtasks /run /tn "RustIslandTask"`.

@@ -253,6 +253,113 @@
       100% { height: 100%; }
     }
 
+    /* FULLSCREEN APP PROMPT: one-time "keep the notch active?" bar */
+    #island.prompt-active:not(.expanded) {
+      width: 400px;
+      height: 56px;
+      border-radius: 0 0 18px 18px;
+      background: #000000;
+      border-color: rgba(255, 255, 255, 0.24);
+      border-bottom-color: rgba(246, 200, 95, 0.35);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.72), 0 0 16px rgba(246, 200, 95, 0.22);
+    }
+    #island.prompt-active:not(.expanded) .pill-notch-bar,
+    #island.prompt-active:not(.expanded) .pill-toast-bar,
+    #island.prompt-active:not(.expanded) .pill-lyrics-bar {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .pill-prompt-bar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      gap: 10px;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-4px) scale(0.96);
+      transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+      z-index: 6;
+    }
+    #island.prompt-active:not(.expanded) .pill-prompt-bar {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0) scale(1);
+    }
+    .prompt-pill-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: rgba(246, 200, 95, 0.16);
+      color: #f6c85f;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .prompt-pill-icon svg {
+      width: 14px;
+      height: 14px;
+    }
+    .prompt-pill-meta {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-width: 0;
+      flex: 1;
+      line-height: 1.2;
+    }
+    .prompt-pill-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .prompt-pill-body {
+      font-size: 9.5px;
+      color: rgba(255, 255, 255, 0.6);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .prompt-pill-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .prompt-btn {
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.07);
+      color: rgba(255, 255, 255, 0.82);
+      font: inherit;
+      font-size: 9.5px;
+      font-weight: 600;
+      padding: 5px 9px;
+      border-radius: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .prompt-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.3);
+    }
+    .prompt-btn.accent {
+      background: rgba(246, 200, 95, 0.18);
+      border-color: rgba(246, 200, 95, 0.45);
+      color: #f6c85f;
+    }
+    .prompt-btn.accent:hover {
+      background: rgba(246, 200, 95, 0.3);
+    }
+
     /* OPEN CARD: hangs from the top edge, round only at the bottom */
     #island.expanded {
       width: 480px;
@@ -1791,6 +1898,17 @@
         <div class="lyrics-bar"></div>
       </div>
     </div>
+    <div class="pill-prompt-bar" id="pillPromptBar">
+      <div class="prompt-pill-icon" id="promptPillIcon"></div>
+      <div class="prompt-pill-meta">
+        <div class="prompt-pill-title" id="promptPillTitle">Fullscreen app detected</div>
+        <div class="prompt-pill-body" id="promptPillBody">Keep the notch active in this app?</div>
+      </div>
+      <div class="prompt-pill-actions">
+        <button class="prompt-btn" onclick="answerFullscreenPrompt(false)">Notch off</button>
+        <button class="prompt-btn accent" onclick="answerFullscreenPrompt(true)">Notch on</button>
+      </div>
+    </div>
     <div class="ambient-glow"></div>
 
     <div class="card-content">
@@ -2071,7 +2189,8 @@
       mic: '<path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M8 22h8"/>',
       micOff: '<line x1="2" y1="2" x2="22" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 11v-1M5 10v1a7 7 0 0 0 11.08 5.76M15 9.34V5a3 3 0 0 0-5.68-1.33M9 9v2a3 3 0 0 0 3.34 2.99M12 18v4M8 22h8"/>',
       sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
-      moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'
+      moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+      screen: '<rect x="3" y="4.5" width="18" height="12.5" rx="2.2"/><path d="M8 20.5h8M12 17v3.5"/>'
     };
 
     function svg(name, size) {
@@ -2139,6 +2258,10 @@
 
     /* ---------- EXPAND / COLLAPSE ---------- */
     window.expandIsland = function(open) {
+      if (open && island.classList.contains('prompt-active')) {
+        closeFullscreenPrompt();
+        invoke('dismiss_fullscreen_prompt').catch(() => {});
+      }
       island.classList.toggle('expanded', open);
       window.scrollTo(0, 0);
       if (document.documentElement) document.documentElement.scrollTop = 0;
@@ -2164,9 +2287,21 @@
       window.__TAURI__.event.listen('island-expanded', (e) => {
         window.expandIsland(!!e.payload);
       });
+      window.__TAURI__.event.listen('fullscreen-prompt', (e) => {
+        showFullscreenPrompt(e?.payload?.app || 'This app');
+      });
+      window.__TAURI__.event.listen('fullscreen-prompt-close', () => {
+        closeFullscreenPrompt();
+      });
     }
 
+    // A prompt may already be open if the view was reloaded mid-question.
+    invoke('get_pending_fullscreen_prompt')
+      .then((name) => { if (name) showFullscreenPrompt(name); })
+      .catch(() => {});
+
     island.addEventListener('mouseenter', () => {
+      if (island.classList.contains('prompt-active')) return;
       if (!island.classList.contains('expanded') && !island.classList.contains('toast-active')) {
         window.expandIsland(true);
         invoke('toggle_expand').catch(() => {});
@@ -2174,6 +2309,8 @@
     });
 
     island.addEventListener('click', (e) => {
+      // The prompt's own buttons handle the click; the bar must not expand the card.
+      if (island.classList.contains('prompt-active')) return;
       if (island.classList.contains('toast-active') && !island.classList.contains('expanded')) {
         dismissToast();
         window.expandIsland(true);
@@ -3689,7 +3826,40 @@
       }
     }
 
+    /* ---------- FULLSCREEN APP PROMPT ---------- */
+    let promptDismissTimer = null;
+
+    function showFullscreenPrompt(appName) {
+      clearTimeout(promptDismissTimer);
+      if (island.classList.contains('toast-active')) dismissToast();
+
+      document.getElementById('promptPillTitle').innerText = `${appName} is fullscreen`;
+      document.getElementById('promptPillBody').innerText = 'Keep the notch active in this app?';
+      document.getElementById('promptPillIcon').innerHTML = svg('screen', 13);
+
+      island.classList.add('prompt-active');
+      // Unanswered means "notch off"; the answer is only remembered for this session.
+      promptDismissTimer = setTimeout(() => {
+        if (!island.classList.contains('prompt-active')) return;
+        island.classList.remove('prompt-active');
+        invoke('dismiss_fullscreen_prompt').catch(() => {});
+      }, 12000);
+    }
+
+    function closeFullscreenPrompt() {
+      clearTimeout(promptDismissTimer);
+      island.classList.remove('prompt-active');
+    }
+
+    function answerFullscreenPrompt(allow) {
+      clearTimeout(promptDismissTimer);
+      island.classList.remove('prompt-active');
+      invoke('answer_fullscreen_prompt', { allow }).catch(() => {});
+    }
+
     function showPillToast(notif) {
+      // A pending fullscreen question takes precedence over a transient toast.
+      if (island.classList.contains('prompt-active')) return;
       clearTimeout(toastDismissTimer);
       island.classList.add('toast-active');
       invoke('set_toast_active', { active: true }).catch(() => {});
