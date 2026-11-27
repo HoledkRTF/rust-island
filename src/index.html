@@ -2964,7 +2964,7 @@
     let hudBrightness = 100;
     let hudVolume = 98;
     let isDraggingBright = false;
-    let isDraggingVol = false;
+    let isDraggingHudVol = false;
     let isNightLightOn = false;
     let isMasterMuted = false;
     let isFocusOn = false;
@@ -3000,13 +3000,13 @@
       hudVolume = Math.max(0, Math.min(100, Math.round(val)));
       const input = document.getElementById('hudVolRange');
       const pct = document.getElementById('hudVolPct');
-      if (input && !isDraggingVol) input.value = hudVolume;
+      if (input && !isDraggingHudVol) input.value = hudVolume;
       if (input) input.style.setProperty('--val', `${hudVolume}%`);
       if (pct) pct.innerText = `${hudVolume}%`;
     }
 
     function onHudVolumeInput(val) {
-      isDraggingVol = true;
+      isDraggingHudVol = true;
       hudVolume = parseInt(val, 10);
       const input = document.getElementById('hudVolRange');
       const pct = document.getElementById('hudVolPct');
@@ -3015,7 +3015,7 @@
     }
 
     function onHudVolumeChange(val) {
-      isDraggingVol = false;
+      isDraggingHudVol = false;
       hudVolume = parseInt(val, 10);
       updateHudVolumeUI(hudVolume);
       invoke('set_volume', { percent: hudVolume }).catch(() => {});
