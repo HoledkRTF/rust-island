@@ -1,5 +1,24 @@
 # rust-island Changelog
 
+## 2026-11-27 (Update 13k) — Game Mode Click-Through
+
+### Root Cause
+- The hover monitor made the island window interactive whenever the cursor touched its top-centre hit area. In a game, that is exactly where players aim, so the notch expanded and swallowed clicks meant for the game.
+
+### Automatic Fullscreen Game Detection (`src-tauri/src/lib.rs`)
+- Added `fullscreen_app_in_foreground()`: treats the shell's `QUNS_RUNNING_D3D_FULL_SCREEN`, `QUNS_BUSY`, and `QUNS_PRESENTATION_MODE` states as gaming, and also detects borderless/windowed-fullscreen apps by checking for a caption-less foreground window whose rect matches a monitor exactly.
+- Desktop/shell classes (`Progman`, `WorkerW`, `Shell_TrayWnd`, etc.) and the island's own window are excluded, so normal desktop use is unaffected.
+
+### Inert Island While Gaming (`spawn_hover_monitor`)
+- While gaming, the island collapses immediately, is locked to `WS_EX_TRANSPARENT` (fully click-through), and never expands on hover, so every click reaches the game.
+- State is re-polled every 400 ms; alt-tabbing out restores normal hover and click behaviour on the next tick.
+
+### Manual Override (`build_tray`)
+- New checkable tray item **Gaming mode (block notch)** forces the same click-through state without needing a fullscreen game (`AppState::gaming_forced`).
+
+### Dependency
+- Enabled the `Win32_UI_Shell` feature on the `windows` crate for `SHQueryUserNotificationState`.
+
 ## 2026-11-27 (Update 13j) — Universal Playback Time Tracking & AUMID Registry Resolution
 
 ### Root Cause

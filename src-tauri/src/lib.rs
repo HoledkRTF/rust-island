@@ -7,13 +7,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use sysinfo::{Networks, System};
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager};
 use windows::core::{GUID, HRESULT, HSTRING, Interface, PCWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{HANDLE, POINT, RECT};
-use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTOPRIMARY};
+use windows::Win32::Foundation::{HANDLE, HWND, POINT, RECT};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
+    MONITOR_DEFAULTTONEAREST,
+};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
     DEVICE_STATE_ACTIVE, eCapture, eCommunications, eMultimedia, eRender, IMMDeviceEnumerator,
@@ -28,10 +31,14 @@ use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL,
 };
-use windows::Win32::UI::Shell::{IShellDispatch4, Shell};
+use windows::Win32::UI::Shell::{
+    IShellDispatch4, Shell, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+    SHQueryUserNotificationState,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetMessageW, GetWindowLongW, GetWindowRect, PeekMessageW, SetWindowLongW,
-    GWL_EXSTYLE, MSG, PM_NOREMOVE, WM_HOTKEY, WS_EX_TRANSPARENT,
+    GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowLongW, GetWindowRect,
+    IsWindowVisible, PeekMessageW, SetWindowLongW, GWL_EXSTYLE, GWL_STYLE, MSG, PM_NOREMOVE,
+    WM_HOTKEY, WS_CAPTION, WS_EX_TRANSPARENT, WS_THICKFRAME,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -157,6 +164,8 @@ struct AppState {
     pinned: AtomicBool,
     toast_active: AtomicBool,
     lyrics_active: AtomicBool,
+    /// Set from the tray icon: always keep the island click-through, even when hovered.
+    gaming_forced: AtomicBool,
 }
 
 impl AppState {
@@ -1258,6 +1267,73 @@ fn cursor_on_island(hwnd: windows::Win32::Foundation::HWND, expanded: bool, toas
     x >= left && x < left + hover_w && y >= rect.top && y < rect.top + hover_h
 }
 
+/// True when a game (or any other fullscreen app) owns the foreground.
+///
+/// Gamers aim at the top-centre of the screen, which is exactly where the notch
+/// sits, so while a game is fullscreen the island must never expand or accept a
+/// click. Exclusive D3D games are reported by the shell; borderless/windowed
+/// fullscreen games are detected by a caption-less foreground window covering
+/// exactly one monitor.
+fn fullscreen_app_in_foreground(own: HWND) -> bool {
+    unsafe {
+        if let Ok(state) = SHQueryUserNotificationState() {
+            if state == QUNS_RUNNING_D3D_FULL_SCREEN
+                || state == QUNS_BUSY
+                || state == QUNS_PRESENTATION_MODE
+            {
+                return true;
+            }
+        }
+
+        let foreground = GetForegroundWindow();
+        if foreground.0.is_null() || foreground == own || !IsWindowVisible(foreground).as_bool() {
+            return false;
+        }
+
+        // Ignore the desktop/shell: they are caption-less and can cover the screen.
+        let mut class_buf = [0u16; 128];
+        let class_len = GetClassNameW(foreground, &mut class_buf);
+        if class_len > 0 {
+            let class = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+            if matches!(
+                class.as_str(),
+                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "TaskListThumbnailWnd"
+            ) {
+                return false;
+            }
+        }
+
+        // A maximized desktop window keeps its caption/thick frame; fullscreen
+        // games and video players drop both.
+        let style = GetWindowLongW(foreground, GWL_STYLE) as u32;
+        if style & (WS_CAPTION.0 | WS_THICKFRAME.0) != 0 {
+            return false;
+        }
+
+        let monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
+        if monitor.0.is_null() {
+            return false;
+        }
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return false;
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(foreground, &mut rect).is_err() {
+            return false;
+        }
+        let screen = info.rcMonitor;
+        const TOLERANCE: i32 = 2;
+        (rect.left - screen.left).abs() <= TOLERANCE
+            && (rect.top - screen.top).abs() <= TOLERANCE
+            && (rect.right - screen.right).abs() <= TOLERANCE
+            && (rect.bottom - screen.bottom).abs() <= TOLERANCE
+    }
+}
+
 fn set_click_through(hwnd: windows::Win32::Foundation::HWND, click_through: bool) {
     unsafe {
         let cur = GetWindowLongW(hwnd, GWL_EXSTYLE);
@@ -1281,6 +1357,8 @@ fn spawn_hover_monitor(app: tauri::AppHandle) {
         let mut expanded = false;
         let mut expanded_at = Instant::now();
         let mut click_through: Option<bool> = None;
+        let mut gaming = false;
+        let mut gaming_checked_at = Instant::now();
 
         loop {
             std::thread::sleep(Duration::from_millis(60));
@@ -1291,9 +1369,35 @@ fn spawn_hover_monitor(app: tauri::AppHandle) {
                 continue;
             };
 
+            // Fullscreen games are polled less often than the hover area; the
+            // shell query is cheap but pointless at 16 Hz.
+            if gaming_checked_at.elapsed() >= Duration::from_millis(400) {
+                let forced = window.state::<AppState>().gaming_forced.load(Ordering::Relaxed);
+                gaming = forced || fullscreen_app_in_foreground(hwnd);
+                gaming_checked_at = Instant::now();
+            }
+
             let pinned = window.state::<AppState>().pinned.load(Ordering::Relaxed);
             let toast_active = window.state::<AppState>().toast_active.load(Ordering::Relaxed);
             let lyrics_active = window.state::<AppState>().lyrics_active.load(Ordering::Relaxed);
+
+            // While a game is fullscreen the island is inert: no hover expansion,
+            // no click capture. The window stays on top but clicks go to the game.
+            if gaming {
+                if expanded {
+                    expanded = false;
+                    window.state::<AppState>().expanded.store(false, Ordering::Relaxed);
+                    let _ = app.emit("island-expanded", false);
+                    let _ = window.emit("island-expanded", false);
+                    let _ = window.eval("window.expandIsland && window.expandIsland(false);");
+                }
+                if click_through != Some(true) {
+                    set_click_through(hwnd, true);
+                    click_through = Some(true);
+                }
+                continue;
+            }
+
             let hovered = cursor_on_island(hwnd, expanded, toast_active, lyrics_active) || pinned;
             let want_click_through = !hovered;
 
@@ -1516,17 +1620,34 @@ fn spawn_notification_monitor(app: tauri::AppHandle) {
 /// only discoverable way to quit (the window has no taskbar entry).
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open island", true, None::<&str>)?;
+    let gaming = CheckMenuItem::with_id(
+        app,
+        "gaming",
+        "Gaming mode (block notch)",
+        true,
+        false,
+        None::<&str>,
+    )?;
     let desktop = MenuItem::with_id(app, "desktop", "Toggle desktop", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &desktop, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &gaming, &desktop, &quit])?;
+
+    let gaming_item = gaming.clone();
 
     let mut builder = TrayIconBuilder::with_id("island-tray")
         .tooltip("Dynamic Island")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id.as_ref() {
+        .on_menu_event(move |app, event| match event.id.as_ref() {
             "quit" => app.exit(0),
             "open" => toggle_pinned(app),
+            "gaming" => {
+                if let Some(state) = app.try_state::<AppState>() {
+                    let next = !state.gaming_forced.load(Ordering::Relaxed);
+                    state.gaming_forced.store(next, Ordering::Relaxed);
+                    let _ = gaming_item.set_checked(next);
+                }
+            }
             "desktop" => {
                 toggle_desktop_impl();
             }
@@ -1582,6 +1703,7 @@ pub fn run() {
             pinned: AtomicBool::new(false),
             toast_active: AtomicBool::new(false),
             lyrics_active: AtomicBool::new(false),
+            gaming_forced: AtomicBool::new(false),
         })
         .setup(|app| {
             // Prefer the daemon script shipped next to the executable (bundled resource).

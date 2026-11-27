@@ -1,6 +1,6 @@
 # Project Handoff & Session State
 
-**Timestamp:** 2026-11-27 07:31 IST  
+**Timestamp:** 2026-11-27 18:30 IST  
 **Primary Project Root:** `C:\Users\clint\Documents\antigravity\rust-island`  
 **Application:** `rust-island` (Windows Dynamic Island desktop app built with Tauri v2 + Rust + Vanilla JS/HTML/CSS)  
 
@@ -19,7 +19,7 @@
 
 ## 2. Active Process & Runtime Constraints
 
-- **Running Binary:** `rust-island.exe` (Session 1) - built from Update 13j
+- **Running Binary:** `rust-island.exe` (Session 1) - built from Update 13k
 - **Startup on PC Boot / Logon:** Configured via `RustIslandTask` (`LogonTrigger`), starts automatically on user login with no battery restrictions and no execution time limit.
 - **Zero-Console Subsystem:** Configured with unconditional `#![windows_subsystem = "windows"]` in `src-tauri/src/main.rs`, ensuring Windows never opens a terminal window.
 - **Non-Blocking Win32 Hover Detection:** Uses direct `GetWindowRect` and `SetWindowLongW` (`WS_EX_TRANSPARENT`), preventing cross-thread event loop deadlocks.
@@ -82,24 +82,25 @@
 
 ---
 
-## 4. Last Task Completed (Update 13g: Source App Icon on Now Playing Badge)
+## 4. Last Task Completed (Update 13k: Game Mode Click-Through)
 
 ### User Request
-> "have this show the logo of the app the audio is playing from"
+> "I DONT WANT TO BE ABLE TO CLICK INTO THE NOTCH WHILE GAMING"
 
 ### Implementation
-- **Daemon (`src-tauri/media_daemon.py`):** `get_media_payload` adds `app_icon_base64` resolved from `cur.source_app_user_model_id`; a PowerShell/System.Drawing helper rasterizes exe or packaged-app logos to a 64px PNG. Browsers report opaque hashed AUMIDs, so `get_active_audio_exe()` enumerates WASAPI sessions with `pycaw` and takes the loudest active process. Results are cached per AUMID, with periodic retry of misses.
-- **Bridge (`src-tauri/src/lib.rs`):** `app_icon_base64` added to `MediaState`/`RawMedia` and passed through `get_media_state` (including the cached `last_media` path).
-- **UI (`src/index.html`):** `updateMedia` sets `#thumbBadge` to the icon `<img>` (`.has-icon`) or the music-note SVG fallback; CSS keeps the 3px island border with a round cover crop.
-- **Dependency:** `pip install -r src-tauri/requirements.txt` (now includes `pycaw`).
+- **Auto game detection (`src-tauri/src/lib.rs`):** `fullscreen_app_in_foreground()` reports a shell-level fullscreen state (`SHQueryUserNotificationState` = D3D fullscreen / busy / presentation) or a caption-less foreground window whose rect matches a monitor exactly (borderless/windowed-fullscreen games). Desktop/shell window classes are ignored.
+- **Hover loop (`spawn_hover_monitor`):** while gaming is active the island collapses, is forced to `WS_EX_TRANSPARENT` (fully click-through), and never expands on hover. Detection is re-polled every 400 ms, so the island becomes interactive again as soon as the game loses the foreground.
+- **Manual override (`build_tray`):** new checkable tray item "Gaming mode (block notch)" that forces the same click-through state on demand (stored in `AppState::gaming_forced`).
+- **Dependency:** enabled the `Win32_UI_Shell` feature on the `windows` crate for `SHQueryUserNotificationState`.
 
 ### Verification
-- Live session test returned a valid Zen Browser logo PNG (7,162 bytes); `cargo check` clean; release rebuilt and relaunched via `RustIslandTask`.
+- `cargo check` clean; release rebuilt via `npm run tauri build` and relaunched through `RustIslandTask`.
 
 ---
 
 ## 5. Next Steps for Next Session
 
-1. Live-verify the badge on real track changes and app switches (e.g. Spotify, VLC, Chrome, Edge, packaged media apps).
-2. Optional polish: cache app icons to disk so a cold start shows the logo without the first-poll PowerShell delay.
-3. Remember the runtime ritual: `Stop-Process -Name rust-island -Force` → `npm run tauri build` → `schtasks /run /tn "RustIslandTask"`.
+1. Live-verify game mode with an exclusive-fullscreen game, a borderless-windowed game, and a fullscreen video (island must stay click-through and never expand).
+2. Verify the island returns to normal hover behaviour after alt-tabbing out of a game, and that the tray override toggles as expected.
+3. Optional polish: cache app icons to disk so a cold start shows the logo without the first-poll PowerShell delay.
+4. Remember the runtime ritual: `Stop-Process -Name rust-island -Force` → `npm run tauri build` → `schtasks /run /tn "RustIslandTask"`.
